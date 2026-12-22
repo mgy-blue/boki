@@ -1,6 +1,5 @@
 import {
   BadRequestException,
-  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
@@ -16,8 +15,7 @@ import {
   setEntry,
 } from './plugin.state'
 import { readInstalledManifest, resolveEnabledIds } from './plugin.loader'
-import { readPendingRestore } from '../vault/pending-restore'
-import { isRestartScheduled, processStartedAt, scheduleSelfRestart } from '../vault/self-restart'
+import { requestServiceRestart } from '../common/utils/request-service-restart'
 import type {
   InstalledPluginInfo,
   PluginManifest,
@@ -95,18 +93,11 @@ export class PluginsService {
   // ==================== 启停 / 卸载 ====================
 
   restart(): { pid: number; startedAt: string } {
-    if (isRestartScheduled() || readPendingRestore()) {
-      throw new ConflictException('已有重启或数据库恢复任务，请等待完成后刷新页面')
-    }
     if (!this.installed().some(row => row.restartRequired) &&
         !Object.values(readState().plugins).some(entry => entry.pendingRemoval)) {
       throw new BadRequestException('当前没有待加载的插件，请刷新页面')
     }
-    if (process.argv[1]?.endsWith('.ts')) {
-      throw new BadRequestException('当前启动方式不支持自动重启，请手动重启服务')
-    }
-    scheduleSelfRestart({ log: message => this.logger.log(message) })
-    return { pid: process.pid, startedAt: processStartedAt() }
+    return requestServiceRestart(this.logger)
   }
 
   /**

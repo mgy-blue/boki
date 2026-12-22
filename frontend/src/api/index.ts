@@ -60,6 +60,7 @@ export const companyApi = {
 // ============ 工作台 / 系统 ============
 export const systemApi = {
   dashboard: () => get<any>('/system/dashboard'),
+  restart: () => post<HealthInfo>('/system/restart'),
   info: () => get<any>('/system/info'),
   company: () => get<any>('/system/company'),
   saveCompany: (data: {

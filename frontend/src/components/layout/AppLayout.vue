@@ -48,6 +48,9 @@
                 <el-dropdown-item command="profile">
                   <el-icon><User /></el-icon>个人中心
                 </el-dropdown-item>
+                <el-dropdown-item v-if="userStore.isAdmin" command="restart" :disabled="restarting">
+                  <el-icon><RefreshRight /></el-icon>重启服务
+                </el-dropdown-item>
                 <el-dropdown-item command="logout" divided>
                   <el-icon><SwitchButton /></el-icon>退出登录
                 </el-dropdown-item>
@@ -71,11 +74,12 @@
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
-import { Fold, Expand, ArrowDown, User, SwitchButton } from '@element-plus/icons-vue'
+import { Fold, Expand, ArrowDown, User, RefreshRight, SwitchButton } from '@element-plus/icons-vue'
 import MenuItem from './MenuItem.vue'
 import CompanySwitcher from './CompanySwitcher.vue'
 import PluginSlot from '@/components/PluginSlot.vue'
 import { useUserStore } from '@/stores/user'
+import { useServiceRestart } from '@/composables/useServiceRestart'
 import { filterMenus, mergePluginMenus, MENUS, type MenuNode } from '@/router/menus'
 import { getPluginMenus, pluginRuntimeVersion } from '@/plugins/runtime'
 import { currentPeriod, periodLabel } from '@/utils/format'
@@ -83,6 +87,7 @@ import { currentPeriod, periodLabel } from '@/utils/format'
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
+const { restart, restarting } = useServiceRestart('system')
 
 const collapsed = ref(false)
 
@@ -110,6 +115,10 @@ const avatarText = computed(() => (userStore.nickname || 'U').slice(0, 1))
 function onCommand(command: string) {
   if (command === 'profile') {
     router.push('/system/profile')
+    return
+  }
+  if (command === 'restart' && userStore.isAdmin) {
+    void restart()
     return
   }
   if (command === 'logout') {

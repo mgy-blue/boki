@@ -65,6 +65,14 @@ export class SystemController {
     return this.systemService.getSystemInfo()
   }
 
+  @Post('restart')
+  @HttpCode(HttpStatus.OK)
+  @RequireRoles('admin')
+  @Operation('重启服务')
+  restart() {
+    return this.systemService.restart()
+  }
+
   // ==================== 操作日志 ====================
 
   @Get('logs')

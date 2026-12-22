@@ -29,6 +29,7 @@ import {
 } from '../../vault/vault-backup'
 import { stagePendingRestore } from '../../vault/pending-restore'
 import { scheduleSelfRestart, processStartedAt } from '../../vault/self-restart'
+import { requestServiceRestart } from '../../common/utils/request-service-restart'
 import { requireCompanyId } from '../../common/company/company-context'
 import { DEFAULT_AUTO_POST_THRESHOLD } from '../../common/company/company.constants'
 import { invalidateCompanyCache } from '../../common/company/company-scope.interceptor'
@@ -49,6 +50,10 @@ export class SystemService {
     @InjectCompanyRepo(Voucher) private readonly voucherRepo: CompanyScopedRepository<Voucher>,
     @InjectCompanyRepo(VoucherEntry) private readonly entryRepo: CompanyScopedRepository<VoucherEntry>,
   ) {}
+
+  restart() {
+    return requestServiceRestart(this.logger)
+  }
 
   // ==================== 公司信息（当前记账公司） ====================
 

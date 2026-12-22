@@ -54,13 +54,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, type Component } from 'vue'
+import { computed, onMounted, ref, type Component } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Box, CreditCard, Download, FolderOpened, OfficeBuilding, RefreshRight, SwitchButton, User } from '@element-plus/icons-vue'
 import { pluginApi } from '@/api'
 import { getPluginRuntimeState } from '@/plugins/runtime'
 import { useUserStore } from '@/stores/user'
-import { waitForRestart } from '@/utils/serviceRestart'
+import { useServiceRestart } from '@/composables/useServiceRestart'
 
 interface AccountingPluginAction {
   id: string
@@ -82,10 +82,8 @@ const user = useUserStore()
 const visible = ref(false)
 const items = ref<AccountingPluginAction[]>([])
 const busy = ref('')
-const restarting = ref(false)
+const { restart, restarting } = useServiceRestart('plugins')
 const needsRestart = computed(() => items.value.some(item => item.action === '重启服务'))
-const controller = new AbortController()
-onBeforeUnmount(() => controller.abort())
 
 // 只查询插件状态，页面原有的档案请求和错误提示保持独立。
 async function refresh() {
@@ -117,29 +115,6 @@ onMounted(async () => {
     // 清单读取失败由 HTTP 拦截器提示，不能把未知状态当作未安装。
   }
 })
-
-async function restart() {
-  if (busy.value || restarting.value || !needsRestart.value) return
-  const confirmed = await ElMessageBox.confirm(
-    '重启期间所有用户将短暂断开连接。当前页面会自动刷新，请先保存未提交的内容。',
-    '重启服务并加载插件？',
-    { type: 'warning', confirmButtonText: '确认重启', cancelButtonText: '取消' },
-  ).catch(() => false)
-  if (!confirmed || controller.signal.aborted) return
-
-  restarting.value = true
-  try {
-    const before = await pluginApi.restart()
-    const ready = await waitForRestart(before, controller.signal)
-    if (controller.signal.aborted) return
-    if (ready) window.location.reload()
-    else ElMessage.warning('两分钟内未检测到服务重新启动，请检查服务状态后手动刷新页面。')
-  } catch {
-    // 接口错误已由 HTTP 拦截器提示，保留弹窗供用户重试。
-  } finally {
-    restarting.value = false
-  }
-}
 
 async function apply(item: AccountingPluginAction) {
   if (busy.value || restarting.value || item.action === '重启服务') return
