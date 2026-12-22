@@ -8,6 +8,7 @@ import {
   IsInt,
   IsNotEmpty,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   MaxLength,
@@ -55,19 +56,20 @@ export class VoucherEntryDto {
   credit?: number
 }
 
-/** 新增/编辑凭证 DTO */
-export class SaveVoucherDto {
+/** 新增/编辑草稿凭证 DTO */
+export class SaveVoucherDraftDto {
   @IsString()
   @IsNotEmpty({ message: '请选择凭证字' })
   @MaxLength(10)
   word: string
 
-  @IsDateString({}, { message: '凭证日期格式不正确' })
+  @IsDateString({ strict: true }, { message: '凭证日期格式不正确' })
   voucherDate: string
 
   @IsArray({ message: '请至少录入两条分录' })
   @ArrayMinSize(2, { message: '记账凭证至少需要两条分录' })
   @ArrayMaxSize(200, { message: '单张凭证分录过多' })
+  @IsObject({ each: true })
   @ValidateNested({ each: true })
   @Type(() => VoucherEntryDto)
   entries: VoucherEntryDto[]
@@ -82,7 +84,10 @@ export class SaveVoucherDto {
   @IsString()
   @MaxLength(200)
   remark?: string
+}
 
+/** 网页端新增/编辑凭证 DTO */
+export class SaveVoucherDto extends SaveVoucherDraftDto {
   /** 提交时直接审核通过（可选） */
   @IsOptional()
   @IsIn([true, false, 'true', 'false', 1, 0, '1', '0'])

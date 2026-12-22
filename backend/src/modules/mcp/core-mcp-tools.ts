@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common'
+import { AccountCategory } from '../../common/enums'
 import { AccountsService } from '../accounts/accounts.service'
 import { BooksService } from '../books/books.service'
 import { VouchersService } from '../vouchers/vouchers.service'
@@ -31,11 +32,12 @@ export class CoreMcpTools implements OnModuleInit {
       this.voucherSearch(),
       this.voucherGet(),
       this.accountSearch(),
+      this.accountGet(),
       this.accountBalance(),
       this.trialBalance(),
       this.ledgerDetail(),
     ])
-    this.logger.log(`内核只读工具注册完成，共 ${this.registry.size} 个`)
+    this.logger.log(`内核 MCP 工具注册完成，共 ${this.registry.size} 个`)
   }
 
   // ==================== 凭证 ====================
@@ -54,7 +56,7 @@ export class CoreMcpTools implements OnModuleInit {
           period: { type: 'integer', description: '会计期间 YYYYMM，如 202611' },
           startPeriod: { type: 'integer', description: '起始期间 YYYYMM（与 endPeriod 配对）' },
           endPeriod: { type: 'integer', description: '结束期间 YYYYMM' },
-          status: { type: 'string', enum: ['draft', 'approved', 'void'], description: '凭证状态' },
+          status: { type: 'string', enum: ['draft', 'approved', 'cancelled', 'void'], description: '凭证状态（void 同 cancelled）' },
           // 服务端有两个不同的过滤口径：word 是「凭证字」精确匹配，
           // keyword 才是摘要/科目模糊匹配。早先把摘要搜索接到 word 上，
           // 调用方按描述传摘要会一直查到 0 条。
@@ -72,7 +74,7 @@ export class CoreMcpTools implements OnModuleInit {
           ...(int(args.period) ? { period: int(args.period) } : {}),
           ...(int(args.startPeriod) ? { startPeriod: int(args.startPeriod) } : {}),
           ...(int(args.endPeriod) ? { endPeriod: int(args.endPeriod) } : {}),
-          ...(str(args.status) ? { status: str(args.status) } : {}),
+          ...(str(args.status) ? { status: args.status === 'void' ? 'cancelled' : str(args.status) } : {}),
           ...(str(args.word) ? { word: str(args.word) } : {}),
           ...(str(args.keyword) ? { keyword: str(args.keyword) } : {}),
         })
@@ -125,7 +127,7 @@ export class CoreMcpTools implements OnModuleInit {
       readOnly: true,
       name: 'account.search',
       title: '查询会计科目',
-      description: '按关键字/类别查询会计科目（编码、名称、级次、方向），用于确定科目编码。只读。',
+      description: '按关键字或类别查询已启用的明细科目，返回科目 ID、编码、名称、方向和辅助核算。',
       permission: 'books:balance',
       inputSchema: {
         type: 'object',
@@ -133,7 +135,7 @@ export class CoreMcpTools implements OnModuleInit {
           keyword: { type: 'string', description: '编码或名称关键字，如 应收账款 / 1122' },
           category: {
             type: 'string',
-            enum: ['asset', 'liability', 'equity', 'cost', 'income', 'expense'],
+            enum: [...Object.values(AccountCategory), 'income', 'expense'],
             description: '科目类别',
           },
           limit: { type: 'integer', minimum: 1, maximum: MAX_ROWS, description: '返回条数，默认 50' },
@@ -167,6 +169,32 @@ export class CoreMcpTools implements OnModuleInit {
             aux: a.auxiliaryTypes ?? a.aux ?? [],
           })),
         })
+      },
+    }
+  }
+
+  private accountGet(): McpTool {
+    return {
+      readOnly: true,
+      name: 'account.get',
+      title: '查看会计科目详情',
+      description: '按 ID 或准确编码查询科目详情，包含上级科目、辅助核算和启停状态。',
+      permission: 'settings:account',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', description: '会计科目 ID' },
+          code: { type: 'string', description: '准确的科目编码' },
+        },
+        additionalProperties: false,
+      },
+      call: async (args) => {
+        const id = str(args.id)
+        const code = str(args.code)
+        if (Boolean(id) === Boolean(code)) throw new Error('请提供且只提供一种查询条件：科目 ID 或编码')
+        const account = id ? await this.accounts.findOne(id) : await this.accounts.findByCode(code)
+        if (!account) throw new Error('会计科目不存在')
+        return ok(`科目 ${account.code} ${account.name}`, account)
       },
     }
   }

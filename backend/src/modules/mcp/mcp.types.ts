@@ -1,9 +1,7 @@
 /**
  * MCP（Model Context Protocol）最小实现所需的类型（W8）。
  *
- * 只实现「服务端暴露只读工具」这一条路径：JSON-RPC 2.0 over HTTP POST。
- * 不实现 sampling / resources / prompts —— 本项目不需要，也不该让外部
- * AI 通过协议反向驱动业务写操作。
+ * MCP 工具经 JSON-RPC 2.0 over HTTP POST 暴露。
  */
 
 export const MCP_PROTOCOL_VERSION = '2024-11-05'
@@ -59,6 +57,7 @@ export interface McpToolDescriptor {
   annotations?: {
     /** 只读提示：客户端据此决定是否需要用户确认 */
     readOnlyHint?: boolean
+    destructiveHint?: boolean
     title?: string
   }
 }

@@ -87,8 +87,8 @@ export class AccountsService {
     }))
   }
 
-  async findOne(id: string): Promise<Account> {
-    const account = await this.accountRepo.findOne({ where: { id } })
+  async findOne(id: string, repo = this.accountRepo): Promise<Account> {
+    const account = await repo.findOne({ where: { id } })
     if (!account) throw new NotFoundException('会计科目不存在')
     return account
   }
@@ -108,9 +108,15 @@ export class AccountsService {
   // ==================== 写入 ====================
 
   async create(dto: CreateAccountDto): Promise<Account> {
+    return this.accountRepo.manager.transaction((manager) =>
+      this.createAccount(dto, this.accountRepo.withManager(manager)),
+    )
+  }
+
+  private async createAccount(dto: CreateAccountDto, repo: CompanyScopedRepository<Account>): Promise<Account> {
     let parent: Account | null = null
     if (dto.parentId) {
-      parent = await this.accountRepo.findOne({ where: { id: dto.parentId } })
+      parent = await repo.findOne({ where: { id: dto.parentId } })
       if (!parent) throw new BadRequestException('上级科目不存在')
       if (parent.level >= 4) throw new BadRequestException('科目级次最多 4 级')
     }
@@ -125,11 +131,11 @@ export class AccountsService {
         : BalanceDirection.CREDIT)) as BalanceDirection
 
     // 编码未填则自动生成（档案编码统一由后端分配，前端不再收集）
-    const code = (dto.code ?? '').trim() || (await this.generateCode(parent, category))
-    const exists = await this.accountRepo.findOne({ where: { code } })
+    const code = (dto.code ?? '').trim() || (await this.generateCode(parent, category, repo))
+    const exists = await repo.findOne({ where: { code } })
     if (exists) throw new ConflictException(`科目编码「${code}」已存在`)
 
-    const account = this.accountRepo.create({
+    const account = repo.create({
       code,
       name: dto.name,
       fullName,
@@ -146,9 +152,9 @@ export class AccountsService {
       remark: dto.remark ?? null,
     })
 
-    const saved = await this.accountRepo.save(account)
+    const saved = await repo.save(account)
     if (parent) {
-      await this.accountRepo.update({ id: parent.id }, { isLeaf: false })
+      await repo.update({ id: parent.id }, { isLeaf: false })
     }
     return saved
   }
@@ -158,9 +164,9 @@ export class AccountsService {
    * - 下级科目：上级编码 + 序号，如 2211.01、2211.02（取已有子科目最大序号 +1）
    * - 一级科目：按类别首位递增，如资产类取现有 1xxx 最大编码 +1
    */
-  private async generateCode(parent: Account | null, category: AccountCategory): Promise<string> {
+  private async generateCode(parent: Account | null, category: AccountCategory, repo: CompanyScopedRepository<Account>): Promise<string> {
     if (parent) {
-      const rows: { code: string }[] = await this.accountRepo
+      const rows: { code: string }[] = await repo
         .createQueryBuilder('a')
         .select('a.code', 'code')
         .where('a.parentId = :parentId', { parentId: parent.id })
@@ -174,7 +180,7 @@ export class AccountsService {
     }
 
     const head = CATEGORY_CODE_HEAD[category] ?? '1'
-    const rows: { code: string }[] = await this.accountRepo
+    const rows: { code: string }[] = await repo
       .createQueryBuilder('a')
       .select('a.code', 'code')
       .where('a.code LIKE :like', { like: `${head}%` })
@@ -191,8 +197,14 @@ export class AccountsService {
   }
 
   async update(id: string, dto: UpdateAccountDto): Promise<Account> {
-    const account = await this.findOne(id)
-    const nameChanged = dto.name !== undefined && dto.name !== account.name
+    return this.accountRepo.manager.transaction((manager) =>
+      this.updateAccount(id, dto, this.accountRepo.withManager(manager)),
+    )
+  }
+
+  private async updateAccount(id: string, dto: UpdateAccountDto, repo: CompanyScopedRepository<Account>): Promise<Account> {
+    const account = await this.findOne(id, repo)
+    const previousName = account.name
 
     if (dto.name !== undefined) account.name = dto.name
     if (dto.direction !== undefined) {
@@ -206,9 +218,9 @@ export class AccountsService {
     if (dto.sort !== undefined) account.sort = dto.sort
     if (dto.remark !== undefined) account.remark = dto.remark || null
 
-    const saved = await this.accountRepo.save(account)
-    if (nameChanged) {
-      await this.refreshFullNames(saved)
+    const saved = await repo.save(account)
+    if (saved.name !== previousName) {
+      await this.refreshFullNames(saved, previousName, repo)
     }
     return saved
   }
@@ -226,31 +238,33 @@ export class AccountsService {
   }
 
   async remove(id: string): Promise<{ message: string }> {
-    const account = await this.findOne(id)
+    return this.accountRepo.manager.transaction(async (manager) => {
+      const repo = this.accountRepo.withManager(manager)
+      const account = await this.findOne(id, repo)
 
-    const all = await this.accountRepo.find()
-    const descendants = collectDescendantIds(all, id)
-    if (descendants.size > 0) {
-      throw new BadRequestException('请先删除下级科目后再删除当前科目')
-    }
+      if (await repo.existsBy({ parentId: id })) {
+        throw new BadRequestException('请先删除下级科目后再删除当前科目')
+      }
 
-    const usedEntries = await this.entryRepo.count({ where: { accountId: id } })
-    if (usedEntries > 0) {
-      throw new BadRequestException(`该科目已被 ${usedEntries} 条凭证分录引用，无法删除。可改为「禁用」`)
-    }
+      const usedEntries = await this.entryRepo.withManager(manager).countBy({ accountId: id })
+      if (usedEntries > 0) {
+        throw new BadRequestException(`该科目已被 ${usedEntries} 条凭证分录引用，无法删除`)
+      }
 
-    const usedInitial = await this.initialBalanceRepo.count({ where: { accountId: id } })
-    if (usedInitial > 0) {
-      throw new BadRequestException('该科目已录入期初余额，无法删除')
-    }
+      if (await this.initialBalanceRepo.withManager(manager).existsBy({ accountId: id })) {
+        throw new BadRequestException('该科目已录入期初余额，无法删除')
+      }
 
-    const usedBank = await this.bankRepo.count({ where: { accountCode: account.code } })
-    if (usedBank > 0) {
-      throw new BadRequestException('该科目已被资金账户引用，无法删除')
-    }
+      if (await this.bankRepo.withManager(manager).existsBy({ accountCode: account.code })) {
+        throw new BadRequestException('该科目已被资金账户引用，无法删除')
+      }
 
-    await this.accountRepo.delete({ id } as any)
-    return { message: '删除成功' }
+      await repo.delete({ id })
+      if (account.parentId && !(await repo.existsBy({ parentId: account.parentId }))) {
+        await repo.update({ id: account.parentId }, { isLeaf: true })
+      }
+      return { message: '删除成功' }
+    })
   }
 
   // ==================== 内部方法 ====================
@@ -258,27 +272,28 @@ export class AccountsService {
   /**
    * 科目名称变更后，级联刷新自身及所有子孙科目的 fullName
    */
-  private async refreshFullNames(account: Account): Promise<void> {
-    const prefix = account.parentId
-      ? (await this.accountRepo.findOne({ where: { id: account.parentId } }))?.fullName
+  private async refreshFullNames(account: Account, previousName: string, repo: CompanyScopedRepository<Account>): Promise<void> {
+    const rootPrefix = account.fullName.endsWith(`.${previousName}`)
+      ? account.fullName.slice(0, -previousName.length - 1)
       : null
-    const selfName = prefix ? `${prefix}.${account.name}` : account.name
-    account.fullName = selfName
-    await this.accountRepo.update({ id: account.id }, { fullName: selfName })
+    const prefix = account.parentId
+      ? (await repo.findOneBy({ id: account.parentId }))?.fullName
+      : rootPrefix
+    account.fullName = prefix ? `${prefix}.${account.name}` : account.name
+    await repo.update({ id: account.id }, { fullName: account.fullName })
 
-    const all = await this.accountRepo.find()
+    const all = await repo.find()
     const descendants = collectDescendantIds(all, account.id)
     if (!descendants.size) return
 
-    const childList = all.filter((a) => descendants.has(a.id))
+    const namesById = new Map(all.map((row) => [row.id, row.fullName]))
+    const childList = all.filter((a) => descendants.has(a.id)).sort((a, b) => a.level - b.level)
     for (const child of childList) {
-      const parentFullName = child.parentId === account.id ? selfName : undefined
-      const parent = parentFullName ? null : await this.accountRepo.findOne({ where: { id: child.parentId } })
-      const newFullName = parentFullName
-        ? `${parentFullName}.${child.name}`
-        : `${parent?.fullName ?? ''}.${child.name}`
-      if (newFullName !== child.fullName && newFullName !== '.') {
-        await this.accountRepo.update({ id: child.id }, { fullName: newFullName })
+      const parentName = namesById.get(child.parentId)
+      if (parentName) {
+        const fullName = `${parentName}.${child.name}`
+        namesById.set(child.id, fullName)
+        if (fullName !== child.fullName) await repo.update({ id: child.id }, { fullName })
       }
     }
   }

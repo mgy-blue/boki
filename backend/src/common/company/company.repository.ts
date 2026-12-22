@@ -171,6 +171,10 @@ export class CompanyScopedRepository<T extends ObjectLiteral> {
     return this.repo.manager
   }
 
+  withManager(manager: EntityManager): CompanyScopedRepository<T> {
+    return new CompanyScopedRepository(manager.getRepository(this.target), this.target)
+  }
+
   get target_(): EntityTarget<T> {
     return this.target
   }

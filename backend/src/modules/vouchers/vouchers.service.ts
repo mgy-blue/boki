@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common'
@@ -634,14 +635,13 @@ export class VouchersService {
     if (voucher.status === VoucherStatus.APPROVED) {
       throw new BadRequestException('凭证已审核，请先反审核后再修改')
     }
-    if (voucher.status === VoucherStatus.CANCELLED) {
+    if (voucher.status !== VoucherStatus.DRAFT) {
       throw new BadRequestException('已作废凭证不可修改')
     }
     if (voucher.sourceType === VoucherSource.CLOSING) {
       throw new BadRequestException('结转凭证不可直接修改，请通过「期末结转-取消结转」处理')
     }
     await this.assertPeriodOpen(voucher.period)
-    void operator
 
     const period = toPeriod(dto.voucherDate)
     if (!period) throw new BadRequestException('凭证日期不合法')
@@ -651,34 +651,46 @@ export class VouchersService {
     const totals = this.sumEntries(entries)
 
     return this.dataSource.transaction(async (manager) => {
+      const companyId = requireCompanyId()
       let voucherNo = voucher.voucherNo
       if (period !== voucher.period || dto.word !== voucher.word) {
         voucherNo = await this.nextVoucherNoInTx(manager, period, dto.word)
       }
 
-      await manager.delete(VoucherEntry, { voucherId: id })
+      const changed = await manager.update(Voucher, {
+        id, companyId, status: VoucherStatus.DRAFT, period: voucher.period, word: voucher.word,
+      }, {
+        voucherNo,
+        word: dto.word,
+        period,
+        voucherDate: dto.voucherDate.slice(0, 10),
+        entryCount: entries.length,
+        debitTotal: totals.debit,
+        creditTotal: totals.credit,
+        attachments: dto.attachments ?? 0,
+        remark: dto.remark ?? null,
+        ...(autoApprove ? {
+          status: VoucherStatus.APPROVED,
+          approvedBy: operator.id,
+          approvedByName: operator.nickname,
+          approvedAt: new Date(),
+        } : {}),
+      })
+      if (!changed.affected) throw new ConflictException('凭证状态或编号已变更，请刷新后重试')
+
+      await manager.delete(VoucherEntry, { companyId, voucherId: id })
 
       const rows = entries.map((e) =>
-        manager.create(VoucherEntry, { ...e, companyId: requireCompanyId(), voucherId: id }),
+        manager.create(VoucherEntry, { ...e, companyId, voucherId: id }),
       )
       await manager.save(VoucherEntry, rows)
 
-      voucher.voucherNo = voucherNo
-      voucher.word = dto.word
-      voucher.period = period
-      voucher.voucherDate = dto.voucherDate.slice(0, 10)
-      voucher.entryCount = entries.length
-      voucher.debitTotal = totals.debit
-      voucher.creditTotal = totals.credit
-      voucher.attachments = dto.attachments ?? 0
-      voucher.remark = dto.remark ?? null
-      if (autoApprove) {
-        voucher.status = VoucherStatus.APPROVED
-        voucher.approvedBy = operator.id
-        voucher.approvedByName = operator.nickname
-        voucher.approvedAt = new Date()
+      const saved = await manager.findOneByOrFail(Voucher, { id, companyId })
+      if (saved.sourceType === VoucherSource.MANUAL) {
+        const previous = await manager.findOneBy(CashFlow, { companyId, voucherId: id })
+        const synced = await this.syncCashFlowIfBank(saved, entries, companyId, operator, manager, previous?.id)
+        if (!synced && previous) await manager.delete(CashFlow, { id: previous.id, companyId })
       }
-      const saved = await manager.save(Voucher, voucher)
       return this.toVo(saved, rows)
     })
   }
@@ -686,7 +698,7 @@ export class VouchersService {
   /** 删除凭证（仅草稿） */
   async remove(
     id: string,
-    options?: { allowClosing?: boolean },
+    options?: { allowClosing?: boolean; draftOnly?: boolean },
   ): Promise<{ message: string }> {
     const voucher = await this.voucherRepo.findOne({ where: { id } })
     if (!voucher) throw new NotFoundException('凭证不存在')
@@ -696,18 +708,26 @@ export class VouchersService {
     if (voucher.status === VoucherStatus.APPROVED) {
       throw new BadRequestException('已审核凭证不可删除，请先反审核')
     }
+    if (options?.draftOnly && voucher.status !== VoucherStatus.DRAFT) {
+      throw new BadRequestException('仅草稿凭证可以删除')
+    }
     await this.assertPeriodOpen(voucher.period, Boolean(options?.allowClosing))
-    await this.entryRepo.delete({ voucherId: id })
-    await this.voucherRepo.delete({ id } as any)
-    // 联动释放引用该凭证的票据：清关联、状态回退，票据可重新归类入账
-    // （否则票据记录带着旧 sha256 悬空，重新上传同一文件会被查重拦截，票据列表里也删不掉）
-    await this.releaseReceiptsByVoucher(id)
-    return { message: '删除成功' }
+    const companyId = requireCompanyId()
+    return this.dataSource.transaction(async (manager) => {
+      const deleted = await manager.delete(Voucher, { id, companyId, status: voucher.status, period: voucher.period })
+      if (!deleted.affected) throw new ConflictException('凭证状态已变更，请刷新后重试')
+      await manager.delete(VoucherEntry, { companyId, voucherId: id })
+      if (voucher.sourceType === VoucherSource.MANUAL) {
+        await manager.delete(CashFlow, { companyId, voucherId: id })
+      }
+      await this.releaseReceiptsByVoucher(id, companyId, manager)
+      return { message: '删除成功' }
+    })
   }
 
   /** 删除凭证后释放引用它的票据：解除 voucherId 关联，状态回退到已解析 */
-  private async releaseReceiptsByVoucher(voucherId: string): Promise<void> {
-    const receipts = await this.receiptRepo.find({ where: { voucherId } })
+  private async releaseReceiptsByVoucher(voucherId: string, companyId: string, manager: EntityManager): Promise<void> {
+    const receipts = await manager.findBy(Receipt, { companyId, voucherId })
     for (const r of receipts) {
       r.voucherId = null
       if (r.status === ReceiptStatus.CONFIRMED || r.status === ReceiptStatus.DRAFTED) {
@@ -716,8 +736,8 @@ export class VouchersService {
       r.confirmedBy = null
       r.confirmedByName = null
       r.confirmedAt = null
-      await this.receiptRepo.save(r)
     }
+    await manager.save(Receipt, receipts)
   }
 
   /** 审核 */
@@ -740,12 +760,17 @@ export class VouchersService {
       throw new BadRequestException('借贷不平衡，不能审核')
     }
 
-    voucher.status = VoucherStatus.APPROVED
-    voucher.approvedBy = operator.id
-    voucher.approvedByName = operator.nickname
-    voucher.approvedAt = new Date()
-    const saved = await this.voucherRepo.save(voucher)
-    return this.toVo(saved)
+    const approved = {
+      status: VoucherStatus.APPROVED,
+      approvedBy: operator.id,
+      approvedByName: operator.nickname,
+      approvedAt: new Date(),
+    }
+    const changed = await this.voucherRepo.update({
+      id, status: voucher.status, period: voucher.period, word: voucher.word,
+    }, approved)
+    if (!changed.affected) throw new ConflictException('凭证状态已变更，请刷新后重试')
+    return this.toVo(await this.voucherRepo.findOneBy({ id }))
   }
 
   /** 反审核 */
@@ -778,10 +803,13 @@ export class VouchersService {
     if (voucher.status === VoucherStatus.CANCELLED) {
       throw new BadRequestException('该凭证已作废')
     }
-    voucher.status = VoucherStatus.CANCELLED
-    voucher.remark = reason ? `${voucher.remark ?? ''}（作废原因：${reason}）`.trim() : voucher.remark
-    const saved = await this.voucherRepo.save(voucher)
-    return this.toVo(saved)
+    const cancelled = {
+      status: VoucherStatus.CANCELLED,
+      ...(reason ? { remark: `${voucher.remark ?? ''}（作废原因：${reason}）`.trim() } : {}),
+    }
+    const changed = await this.voucherRepo.update({ id, status: voucher.status, period: voucher.period }, cancelled)
+    if (!changed.affected) throw new ConflictException('凭证状态已变更，请刷新后重试')
+    return this.toVo(await this.voucherRepo.findOneBy({ id }))
   }
 
   /**
@@ -1004,7 +1032,8 @@ export class VouchersService {
     companyId: string,
     operator: { id: string; nickname: string },
     manager: EntityManager,
-  ): Promise<void> {
+    cashFlowId?: string,
+  ): Promise<CashFlow | undefined> {
     const bankEntries = entries.filter((e) => e.isBank || e.isCash)
     if (bankEntries.length === 0) return
     // 内部转账（两笔及以上资金分录，如 银行↔现金/银行↔银行）不在此联动，避免方向误判
@@ -1042,6 +1071,7 @@ export class VouchersService {
     }
 
     const cashFlow = manager.create(CashFlow, {
+      id: cashFlowId,
       companyId,
       bizType,
       bizDate: voucher.voucherDate,
@@ -1058,11 +1088,11 @@ export class VouchersService {
       amount: fromCents(toCents(amount)),
       summary: cashSummary,
       voucherId: voucher.id,
-      createdBy: operator.id,
-      createdByName: operator.nickname,
+      createdBy: voucher.createdBy ?? operator.id,
+      createdByName: voucher.createdByName ?? operator.nickname,
       remark: voucher.remark ?? null,
     })
-    await manager.save(CashFlow, cashFlow)
+    return manager.save(CashFlow, cashFlow)
   }
 
   private async loadAuxNames(entries: VoucherEntry[]): Promise<{

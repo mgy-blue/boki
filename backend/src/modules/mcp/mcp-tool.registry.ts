@@ -1,17 +1,17 @@
 import { Injectable, Logger } from '@nestjs/common'
-import type { McpTool } from './mcp-tool'
+import type { McpTool, McpWriteTool } from './mcp-tool'
 import type { McpToolDescriptor } from './mcp.types'
+import { McpWriteTools } from './mcp-write-tools'
 
 /**
- * 只读 MCP 工具注册表。
- *
- * 与 `AiActionRegistry` 对称：内核与插件都往里注册，
- * 但这里只收 `readOnly: true` 的工具，写动作一个都进不来。
+ * MCP 工具注册表。内核写入工具在启动时装载，插件注册入口只接受查询工具。
  */
 @Injectable()
 export class McpToolRegistry {
   private readonly logger = new Logger('McpToolRegistry')
   private readonly tools = new Map<string, McpTool>()
+
+  constructor(private readonly writes: McpWriteTools) {}
 
   register(tool: McpTool): void {
     if (!tool) return
@@ -26,7 +26,7 @@ export class McpToolRegistry {
     if (!tool.inputSchema || tool.inputSchema.type !== 'object') {
       throw new Error(`MCP 工具「${name}」的 inputSchema 必须是 object`)
     }
-    if (this.tools.has(name)) {
+    if (this.get(name)) {
       this.logger.warn(`MCP 工具「${name}」重复注册，已忽略后者`)
       return
     }
@@ -38,12 +38,13 @@ export class McpToolRegistry {
     for (const tool of tools) this.register(tool)
   }
 
-  get(name: string): McpTool | undefined {
-    return this.tools.get(String(name ?? '').trim())
+  get(name: string): McpTool | McpWriteTool | undefined {
+    const key = String(name ?? '').trim()
+    return this.tools.get(key) ?? this.writes.tools.find((tool) => tool.name === key)
   }
 
-  list(): McpTool[] {
-    return [...this.tools.values()]
+  list(): Array<McpTool | McpWriteTool> {
+    return [...this.tools.values(), ...this.writes.tools]
   }
 
   descriptors(): McpToolDescriptor[] {
@@ -52,11 +53,15 @@ export class McpToolRegistry {
       title: tool.title,
       description: tool.description,
       inputSchema: tool.inputSchema,
-      annotations: { readOnlyHint: true, title: tool.title },
+      annotations: {
+        readOnlyHint: tool.readOnly,
+        title: tool.title,
+        ...(tool.readOnly === false ? { destructiveHint: tool.destructive } : {}),
+      },
     }))
   }
 
   get size(): number {
-    return this.tools.size
+    return this.tools.size + this.writes.tools.length
   }
 }

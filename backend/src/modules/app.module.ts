@@ -51,7 +51,7 @@ const CORE_MODULES = [
   // AI 操作中间层内核（协议 / 动作注册表 / 一次性令牌 / 草稿闸门）。
   // @Global()：插件在 onModuleInit 里注册动作，内核不反向依赖任何插件。
   AiBridgeModule,
-  // 只读 MCP 服务：/api/mcp（JSON-RPC），把查账/余额/凭证查询暴露给外部 AI 客户端
+  // /api/mcp：查账及按业务权限维护凭证草稿和会计科目。
   McpModule,
 ]
 
