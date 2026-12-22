@@ -95,6 +95,7 @@ export const MENUS: MenuNode[] = [
       { title: '往来单位', path: '/settings/partners', permission: 'settings:partner' },
       { title: '期初余额', path: '/settings/initial-balance', permission: 'settings:initial-balance' },
       { title: '公司信息', path: '/settings/company', permission: 'settings:company' },
+      { title: '纳税申报记录', path: '/settings/tax-filings', permission: 'tax-filing:list' },
     ],
   },
   {

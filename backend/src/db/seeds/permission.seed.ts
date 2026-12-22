@@ -755,6 +755,19 @@ export const PERMISSION_SEED: SeedPermissionNode[] = [
         sort: 7,
       },
       {
+        code: 'tax-filing:list',
+        name: '纳税申报记录',
+        module: 'tax-filing',
+        type: PermissionType.MENU,
+        path: '/settings/tax-filings',
+        children: [{
+          code: 'tax-filing:create',
+          name: '补录纳税申报',
+          module: 'tax-filing',
+          type: PermissionType.ACTION,
+        }],
+      },
+      {
         code: 'settings:company-manage',
         name: '记账公司管理',
         module: 'company',
@@ -1148,6 +1161,8 @@ export const ROLE_SEED: Array<{
       'initial-balance:update',
       'initial-balance:delete',
       'settings:company',
+      'tax-filing:list',
+      'tax-filing:create',
       'settings:company-manage',
       'company:view',
       'voice',

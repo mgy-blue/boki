@@ -4,6 +4,8 @@ import { TypeOrmModuleOptions } from '@nestjs/typeorm'
 import { entities as coreEntities } from '../entities'
 import { syncRequiredMarker } from '../plugins/plugin.paths'
 import { getBootKeyHex } from '../vault/keystore'
+import { CreateZeroTaxFiling1797940800000 } from '../db/migrations/1797940800000-create-zero-tax-filing'
+import { ExpandTaxFiling1797944400000 } from '../db/migrations/1797944400000-expand-tax-filing'
 
 /**
  * 解析数据库文件路径（相对 backend 目录）
@@ -56,6 +58,8 @@ export function buildDatabaseOptions(pluginEntities: any[] = []): TypeOrmModuleO
     type: 'better-sqlite3',
     database,
     entities,
+    migrations: [CreateZeroTaxFiling1797940800000, ExpandTaxFiling1797944400000],
+    migrationsRun: true,
     synchronize: shouldSynchronize(database),
     logging: process.env.DB_LOGGING === 'true',
     // WAL 模式提升读写并发能力

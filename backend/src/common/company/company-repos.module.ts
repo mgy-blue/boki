@@ -23,6 +23,7 @@ import { Receipt } from '../../entities/receipt.entity'
 import { ClassifyRule } from '../../entities/classify-rule.entity'
 import { FixedExpense, FixedExpenseLog } from '../../entities/fixed-expense.entity'
 import { AiActionAlias, AiDocTypeConfig } from '../../entities/ai-doc.entity'
+import { TaxFiling } from '../../entities/tax-filing.entity'
 
 /** 所有需要公司隔离的业务实体 */
 export const COMPANY_SCOPED_ENTITIES = [
@@ -51,6 +52,7 @@ export const COMPANY_SCOPED_ENTITIES = [
   FixedExpenseLog,
   AiDocTypeConfig,
   AiActionAlias,
+  TaxFiling,
 ]
 
 /**

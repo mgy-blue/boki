@@ -25,6 +25,7 @@ import { SetupModule } from './setup/setup.module'
 import { MetaModule } from './meta/meta.module'
 import { AiBridgeModule } from './ai-bridge/ai-bridge.module'
 import { McpModule } from './mcp/mcp.module'
+import { TaxFilingsModule } from './tax-filings/tax-filings.module'
 import { CompanyReposModule } from '../common/company/company-repos.module'
 import { CompanyScopeInterceptor } from '../common/company/company-scope.interceptor'
 import { PluginsModule } from '../plugins/plugins.module'
@@ -53,6 +54,7 @@ const CORE_MODULES = [
   AiBridgeModule,
   // /api/mcp：查账及按业务权限维护凭证草稿和会计科目。
   McpModule,
+  TaxFilingsModule,
 ]
 
 @Module({})

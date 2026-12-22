@@ -11,9 +11,9 @@
 
 const LATIN1_HIGH = /[\u0080-\u00ff]/
 const REPLACEMENT_CHAR = /\uFFFD/
-/** 中日韩统一表意文字 + 扩展A + 兼容表意 + 平假名/片假名 + 谚文 */
+/** 中日韩标点、统一表意文字、假名与谚文 */
 const CJK =
-  /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3040-\u30ff\u31f0-\u31ff\uac00-\ud7af]/
+  /[\u3000-\u30ff\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]/
 
 /** 单段 latin1 高位字符回纠；无法可靠还原时返回 null */
 function recoverSegment(segment: string): string | null {

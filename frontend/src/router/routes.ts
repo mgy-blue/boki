@@ -137,6 +137,12 @@ export const businessRoutes: RouteRecordRaw[] = [
         component: () => import('@/views/settings/company.vue'),
         meta: { title: '公司信息', permission: 'settings:company' },
       },
+      {
+        path: 'tax-filings',
+        name: 'SettingTaxFilings',
+        component: () => import('@/views/settings/tax-filings.vue'),
+        meta: { title: '纳税申报记录', permission: 'tax-filing:list' },
+      },
     ],
   },
 
