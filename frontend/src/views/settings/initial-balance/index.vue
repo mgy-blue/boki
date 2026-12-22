@@ -1,5 +1,6 @@
 <template>
   <div class="page">
+    <AccountingPluginDialog page="期初余额" />
     <div class="page-card">
       <div class="page-toolbar">
         <span class="label">会计年度</span>
@@ -190,6 +191,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import { Plus, Search, Download, Delete } from '@element-plus/icons-vue'
 import { accountApi, employeeApi, initialBalanceApi } from '@/api'
+import AccountingPluginDialog from '@/components/AccountingPluginDialog.vue'
 import { confirmDelete, ok } from '@/composables/useList'
 import { exportExcel } from '@/utils/export'
 import { formatAmount } from '@/utils/format'

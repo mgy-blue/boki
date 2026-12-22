@@ -63,6 +63,8 @@ export interface PluginStateEntry {
   version: string
   installedAt: string
   keepData?: boolean
+  /** 面板已确认卸载，Windows 占用的代码文件留待下次启动时清理。 */
+  pendingRemoval?: boolean
 }
 
 export interface PluginStateFile {
@@ -96,6 +98,8 @@ export interface PluginRuntime {
 export interface InstalledPluginInfo {
   manifest: PluginManifest
   enabled: boolean
+  /** 当前进程启动后新增、启用或更新的插件需要重启才能加载 */
+  restartRequired: boolean
   installedAt: string
   dir: string
   /** 是否有更新由远程市场索引比对（前端计算），内核不再持有目录版本 */

@@ -7,19 +7,38 @@ import {
   pluginsRootDir,
   readJson,
 } from './plugin.paths'
-import { readState } from './plugin.state'
+import { readState, removeEntry } from './plugin.state'
 import type {
   LoadedPlugin,
   PluginManifest,
   PluginRuntime,
   PluginServerEntry,
+  PluginStateFile,
 } from './plugin.types'
 
 const logger = new Logger('PluginLoader')
 
-/** 读取已安装目录中的 manifest */
+/** 状态文件可能在卸载中断后残留。缺清单或入口时允许从市场重新安装。 */
 export function readInstalledManifest(id: string): PluginManifest | null {
-  return readJson<PluginManifest>(path.join(pluginsRootDir(), id, 'manifest.json'))
+  const dir = path.join(pluginsRootDir(), id)
+  const manifest = readJson<PluginManifest>(path.join(dir, 'manifest.json'))
+  if (!manifest || manifest.id !== id || validateManifest(manifest).length) return null
+  const entry = path.resolve(dir, manifest.contributes?.server || 'server/index.js')
+  return fs.statSync(entry, { throwIfNoEntry: false })?.isFile() ? manifest : null
+}
+
+/** 从无依赖的插件开始，逐层加入所有硬依赖均可用的插件。缺失、停用、循环依赖均不会放行。 */
+export function resolveEnabledIds(state: PluginStateFile, manifests: Map<string, PluginManifest>): Set<string> {
+  const ready = new Set<string>()
+  let previousSize: number
+  do {
+    previousSize = ready.size
+    for (const [id, manifest] of manifests) {
+      if (ready.has(id) || !state.plugins[id]?.enabled) continue
+      if (Object.keys(manifest.dependencies ?? {}).every(dep => ready.has(dep))) ready.add(id)
+    }
+  } while (ready.size !== previousSize)
+  return ready
 }
 
 /** 创建运行时模块解析链接：@core -> backend/dist，@plugin -> data/plugins */
@@ -134,12 +153,24 @@ function sortByDependencies(items: LoadedPlugin[]): LoadedPlugin[] {
  * - 模块：只加载已启用且依赖已启用的插件
  */
 export function loadPluginRuntime(): PluginRuntime {
-  ensureRuntimeLinks()
-  ensureSharedRuntime()
   const state = readState()
   const installedRoot = pluginsRootDir()
-  const loadedEntries = new Map<string, LoadedPlugin>()
   const errors: Array<{ id: string; message: string }> = []
+  // 在载入任何插件前重试面板已确认的卸载，绝不再次操作业务表。
+  for (const [id, entry] of Object.entries(state.plugins)) {
+    if (!entry.pendingRemoval || !/^[a-z0-9][a-z0-9-]*$/.test(id)) continue
+    try {
+      fs.rmSync(path.join(installedRoot, id), { recursive: true, force: true })
+      removeEntry(id)
+      delete state.plugins[id]
+      logger.log(`插件 ${id} 的占用文件已清理`)
+    } catch (err) {
+      errors.push({ id, message: `卸载清理失败：${(err as Error).message}` })
+    }
+  }
+  ensureRuntimeLinks()
+  if (!state.plugins['ai-runtime']?.pendingRemoval && readInstalledManifest('ai-runtime')) ensureSharedRuntime()
+  const loadedEntries = new Map<string, LoadedPlugin>()
 
   if (fs.existsSync(installedRoot)) {
     const ids = fs
@@ -151,6 +182,7 @@ export function loadPluginRuntime(): PluginRuntime {
     ids.sort((a, b) => (a === 'ai-runtime' ? -1 : b === 'ai-runtime' ? 1 : 0))
 
     for (const id of ids) {
+      if (state.plugins[id]?.pendingRemoval) continue
       const dir = path.join(installedRoot, id)
       const manifest = readJson<PluginManifest>(path.join(dir, 'manifest.json'))
       if (!manifest) {
@@ -158,6 +190,7 @@ export function loadPluginRuntime(): PluginRuntime {
         continue
       }
       const validation = validateManifest(manifest)
+      if (manifest.id !== id) validation.push('插件 ID 与目录不一致')
       if (validation.length) {
         errors.push({ id, message: validation.join('; ') })
         continue
@@ -171,14 +204,15 @@ export function loadPluginRuntime(): PluginRuntime {
     }
   }
 
+  const ready = resolveEnabledIds(state, new Map([...loadedEntries].map(([id, p]) => [id, p.manifest])))
   const enabled: LoadedPlugin[] = []
   for (const [id, plugin] of loadedEntries) {
     if (!state.plugins[id]?.enabled) continue
     const missing = Object.keys(plugin.manifest.dependencies ?? {}).filter(
-      (dep) => !state.plugins[dep]?.enabled || !loadedEntries.has(dep),
+      (dep) => !ready.has(dep),
     )
     if (missing.length) {
-      errors.push({ id, message: `依赖未启用：${missing.join(', ')}` })
+      errors.push({ id, message: `依赖不可用：${missing.join(', ')}` })
       continue
     }
     enabled.push(plugin)

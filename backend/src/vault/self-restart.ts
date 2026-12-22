@@ -67,7 +67,7 @@ export function scheduleSelfRestart(options: SelfRestartOptions = {}): void {
 
   const log = options.log ?? (() => undefined)
   const delay = Math.max(0, options.delayMs ?? 2000)
-  log(`已安排 ${delay}ms 后自动重启服务以切换数据库`)
+  log(`已安排 ${delay}ms 后自动重启服务`)
 
   const timer = setTimeout(() => {
     void restartNow(log)
@@ -88,6 +88,17 @@ async function restartNow(log: (message: string) => void): Promise<void> {
     return
   }
 
+  // 开发模式先关闭连接，由本地启动器拉起新进程。
+  if (process.env.BOKI_DEV_MANAGED === '1' && process.send) {
+    log('通知本地开发启动器重启')
+    process.disconnect()
+    return
+  }
+  // 桌面壳监控子进程退出并自动拉起，不能同时再启动一个独立后端。
+  if (process.env.BOKI_DESKTOP_MANAGED === '1') {
+    log('关闭当前服务，交由桌面壳重启')
+    return closeAndExit(log)
+  }
   // PM2 托管：自己退出即可，由管理器拉起（避免双实例）
   if (process.env.pm_id || process.env.PM2_HOME) {
     log('检测到 PM2 托管，退出当前进程，由 PM2 自动拉起')
@@ -123,6 +134,10 @@ async function restartNow(log: (message: string) => void): Promise<void> {
   log(`新进程 pid=${child.pid} 已启动，正在移交端口`)
 
   // 3) 让出端口与数据库连接，新进程的重试会接管
+  await closeAndExit(log)
+}
+
+async function closeAndExit(log: (message: string) => void): Promise<void> {
   if (restartableApp) {
     try {
       await withTimeout(restartableApp.close(), 8000, '关闭服务超时')

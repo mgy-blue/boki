@@ -81,6 +81,7 @@ npm-shrinkwrap.json
 # =====================================================================
 # 营销 / 分发：插件市场、启动脚本（boki-market 为独立项目，仅本地维护）
 starts/
+/.boki-dev/
 boki-market/
 
 # 官网：随仓库分发，由 .github/workflows/pages.yml 自动部署到 GitHub Pages

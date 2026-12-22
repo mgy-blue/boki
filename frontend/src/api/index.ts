@@ -1,4 +1,5 @@
 import { get, post, put, del, download, downloadPost, postBlob, fileStamp, type ApiResult } from './http'
+import type { HealthInfo } from '@/utils/serviceRestart'
 
 /** 统一导出，业务模块从这里引用 */
 export * from './http'
@@ -518,6 +519,7 @@ export interface MarketPlugin {
 export interface InstalledPlugin {
   manifest: PluginManifest
   enabled: boolean
+  restartRequired?: boolean
   installedAt: string
   dir: string
   /** 是否有更新：前端用远程市场目录比对（内核不持有目录版本） */
@@ -577,6 +579,7 @@ export interface RemoteMarketStatus {
 
 export const pluginApi = {
   installed: () => get<InstalledPlugin[]>('/plugins'),
+  restart: () => post<HealthInfo>('/plugins/restart'),
   manifests: () => get<PluginManifest[]>('/plugins/manifests'),
   detail: (id: string) => get<{ manifest: PluginManifest; installed: boolean; enabled: boolean }>(`/plugins/${id}`),
   remoteStatus: () => get<RemoteMarketStatus>('/market/remote/status'),

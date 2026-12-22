@@ -95,6 +95,7 @@ import { Download } from '@element-plus/icons-vue'
 import { systemApi } from '@/api'
 import { confirmDelete, ok } from '@/composables/useList'
 import { formatDate } from '@/utils/format'
+import { probeHealth, waitForRestart } from '@/utils/serviceRestart'
 
 const backups = ref<any[]>([])
 const loading = ref(false)
@@ -102,58 +103,6 @@ const loadingInfo = ref(false)
 const creating = ref(false)
 const restoringPlain = ref(false)
 const info = ref<any>(null)
-
-/** 与 axios 同一前缀：探活用原生 fetch，不经过拦截器（重启期间 token 可能已失效） */
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '')
-const HEALTH_URL = `${API_BASE}/health`
-/** 重启最长等待时间（含插件加载与建连） */
-const RESTART_TIMEOUT = 120_000
-
-interface HealthInfo {
-  pid: number
-  startedAt: string
-}
-
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
-
-/** 探活：服务不可达（正在重启）时返回 null */
-async function probeHealth(): Promise<HealthInfo | null> {
-  try {
-    const res = await fetch(`${HEALTH_URL}?_=${Date.now()}`, { cache: 'no-store' })
-    if (!res.ok) return null
-    const body = await res.json()
-    const data = body?.data
-    return data && typeof data.pid === 'number' ? (data as HealthInfo) : null
-  } catch {
-    return null
-  }
-}
-
-/**
- * 等后端换库重启完成。
- *
- * 只判断「接口能通」是不够的 —— 旧进程在关闭前一直能通。
- * 必须等 pid 变化才算新进程接上了新库；拿不到旧 pid 时，
- * 至少要观察到一次「连不上」再恢复，避免误判成已完成。
- */
-async function waitForRestart(beforePid: number | null): Promise<boolean> {
-  const start = Date.now()
-  let downSeen = false
-  while (Date.now() - start < RESTART_TIMEOUT) {
-    await sleep(1000)
-    const health = await probeHealth()
-    if (!health) {
-      downSeen = true
-      continue
-    }
-    if (beforePid !== null) {
-      if (health.pid !== beforePid) return true
-    } else if (downSeen) {
-      return true
-    }
-  }
-  return false
-}
 
 /**
  * 「恢复 + 自动重启」的统一收尾。
@@ -185,7 +134,7 @@ async function runRestore(exec: () => Promise<{ message?: string }>): Promise<vo
     }
 
     loading.setText('服务正在自动重启以切换数据库，请勿关闭页面…')
-    const done = await waitForRestart(before?.pid ?? null)
+    const done = await waitForRestart(before)
 
     if (!done) {
       loading.close()
@@ -199,7 +148,7 @@ async function runRestore(exec: () => Promise<{ message?: string }>): Promise<vo
     }
 
     loading.setText('新数据库已生效，正在刷新页面…')
-    await sleep(600)
+    await new Promise(resolve => setTimeout(resolve, 600))
     loading.close()
     ElMessage.success('已切换到恢复后的数据库，请重新登录')
     setTimeout(() => window.location.reload(), 800)

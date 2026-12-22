@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
@@ -14,7 +15,9 @@ import {
   removeEntry,
   setEntry,
 } from './plugin.state'
-import { readInstalledManifest } from './plugin.loader'
+import { readInstalledManifest, resolveEnabledIds } from './plugin.loader'
+import { readPendingRestore } from '../vault/pending-restore'
+import { isRestartScheduled, processStartedAt, scheduleSelfRestart } from '../vault/self-restart'
 import type {
   InstalledPluginInfo,
   PluginManifest,
@@ -31,26 +34,39 @@ const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9-]*$/
 @Injectable()
 export class PluginsService {
   private readonly logger = new Logger(PluginsService.name)
+  // 清单随安装和启用即时变化，页面刷新后仍要能区分正在运行的版本和待加载的版本。
+  private readonly startupVersions = new Map(this.enabledManifests().map(m => [m.id, m.version]))
 
   constructor(@InjectDataSource() private readonly dataSource: DataSource) {}
 
   // ==================== 查询 ====================
 
-  installed(): InstalledPluginInfo[] {
+  private snapshot() {
     const state = readState()
-    const result: InstalledPluginInfo[] = []
-    for (const [id, entry] of Object.entries(state.plugins)) {
+    const manifests = new Map<string, PluginManifest>()
+    for (const id of Object.keys(state.plugins)) {
+      if (state.plugins[id].pendingRemoval) continue
       const manifest = readInstalledManifest(id)
-      if (!manifest) continue
+      if (manifest) manifests.set(id, manifest)
+    }
+    return { state, manifests, ready: resolveEnabledIds(state, manifests) }
+  }
+
+  installed(): InstalledPluginInfo[] {
+    const { state, manifests, ready } = this.snapshot()
+    const result: InstalledPluginInfo[] = []
+    for (const [id, manifest] of manifests) {
+      const entry = state.plugins[id]
       result.push({
         manifest,
         enabled: entry.enabled,
+        restartRequired: ready.has(id) && this.startupVersions.get(id) !== manifest.version,
         installedAt: entry.installedAt,
         dir: path.join(pluginsRootDir(), id),
         /** 是否有更新由前端拿远程市场索引比对（catalogVersion 已随本地目录一并移除） */
         hasUpdate: false,
         missingDependencies: Object.keys(manifest.dependencies ?? {}).filter(
-          (dep) => !state.plugins[dep]?.enabled,
+          (dep) => !ready.has(dep),
         ),
       })
     }
@@ -64,36 +80,8 @@ export class PluginsService {
    * 不改动它的 enabled 状态；依赖恢复后自动回来。
    */
   enabledManifests(): PluginManifest[] {
-    const state = readState()
-    const enabled = new Map<string, PluginManifest>()
-    for (const [id, entry] of Object.entries(state.plugins)) {
-      if (!entry.enabled) continue
-      const manifest = readInstalledManifest(id)
-      if (manifest) enabled.set(id, manifest)
-    }
-
-    // 注意：visiting 只跟踪当前递归路径（进出成对），否则菱形依赖
-    // （如 voice -> ocr 且 voice -> hr -> ocr）会被误判成环。
-    const resolved = new Map<string, boolean>()
-    const resolvable = (id: string, visiting: Set<string>): boolean => {
-      const cached = resolved.get(id)
-      if (cached !== undefined) return cached
-      if (visiting.has(id)) return false
-      const manifest = enabled.get(id)
-      if (!manifest) {
-        resolved.set(id, false)
-        return false
-      }
-      visiting.add(id)
-      const ok = Object.keys(manifest.dependencies ?? {}).every((dep) => resolvable(dep, visiting))
-      visiting.delete(id)
-      resolved.set(id, ok)
-      return ok
-    }
-
-    return [...enabled.entries()]
-      .filter(([id]) => resolvable(id, new Set()))
-      .map(([, manifest]) => manifest)
+    const { manifests, ready } = this.snapshot()
+    return [...manifests.values()].filter(manifest => ready.has(manifest.id))
   }
 
   detail(id: string): { manifest: PluginManifest; installed: boolean; enabled: boolean } {
@@ -106,6 +94,21 @@ export class PluginsService {
 
   // ==================== 启停 / 卸载 ====================
 
+  restart(): { pid: number; startedAt: string } {
+    if (isRestartScheduled() || readPendingRestore()) {
+      throw new ConflictException('已有重启或数据库恢复任务，请等待完成后刷新页面')
+    }
+    if (!this.installed().some(row => row.restartRequired) &&
+        !Object.values(readState().plugins).some(entry => entry.pendingRemoval)) {
+      throw new BadRequestException('当前没有待加载的插件，请刷新页面')
+    }
+    if (process.argv[1]?.endsWith('.ts')) {
+      throw new BadRequestException('当前启动方式不支持自动重启，请手动重启服务')
+    }
+    scheduleSelfRestart({ log: message => this.logger.log(message) })
+    return { pid: process.pid, startedAt: processStartedAt() }
+  }
+
   /**
    * 启用插件。
    *
@@ -114,10 +117,11 @@ export class PluginsService {
    */
   enable(id: string): { id: string; enabled: true; restartRequired: true; missing: string[] } {
     this.assertInstalled(id)
-    const state = readState()
-    const manifest = readInstalledManifest(id)!
+    const { state, manifests, ready } = this.snapshot()
+    const manifest = manifests.get(id)
+    if (!manifest) throw new BadRequestException(`插件 ${id} 文件不完整，请从插件市场重新安装`)
     const missing = Object.keys(manifest.dependencies ?? {}).filter(
-      (dep) => !state.plugins[dep]?.enabled,
+      (dep) => !ready.has(dep),
     )
     setEntry(id, { ...state.plugins[id], enabled: true, version: manifest.version })
     return { id, enabled: true, restartRequired: true, missing }
@@ -148,7 +152,16 @@ export class PluginsService {
     }
 
     const dir = path.join(pluginsRootDir(), id)
-    if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true })
+    try {
+      fs.rmSync(dir, { recursive: true, force: true })
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (process.platform !== 'win32' || !['EPERM', 'EBUSY', 'ENOTEMPTY'].includes(code ?? '')) throw error
+      // 原生 DLL 在进程退出前不能删除。此时数据操作已结束，启动时只清理代码。
+      setEntry(id, { ...readState().plugins[id], enabled: false, pendingRemoval: true })
+      this.logger.warn(`插件 ${id} 文件被占用，重启时完成卸载`)
+      return { id, keepData, restartRequired: true }
+    }
     removeEntry(id)
     this.logger.log(`已卸载插件 ${id}（${keepData ? '保留数据' : '删除数据'}）`)
     return { id, keepData, restartRequired: true }
@@ -173,11 +186,11 @@ export class PluginsService {
     try {
       const relative = manifest?.contributes?.server || 'server/index.js'
       const entryPath = path.join(dir, relative)
-      if (fs.existsSync(entryPath)) {
-        // eslint-disable-next-line @typescript-eslint/no-var-requires
-        const entry = require(entryPath)
+      // 只读取本进程已加载的实体，避免卸载时重新载入并锁住原生 DLL。
+      const entry = require.cache[entryPath]?.exports
+      if (entry) {
         const storage = getMetadataArgsStorage()
-        for (const entity of entry?.entities ?? []) {
+        for (const entity of (entry.default ?? entry).entities ?? []) {
           const table = storage.tables.find((t) => t.target === entity)
           if (table?.name) tables.add(table.name)
         }

@@ -214,7 +214,7 @@ export class RemoteMarketService implements OnModuleInit {
     entry: ReturnType<typeof readState>['plugins'][string] | undefined,
   ): RemoteCatalogRow {
     const installedManifest = entry ? readInstalledManifest(item.id) : null
-    const installedVersion = installedManifest?.version ?? entry?.version
+    const installedVersion = installedManifest?.version
     return {
       manifest: {
         id: item.id,
@@ -229,8 +229,8 @@ export class RemoteMarketService implements OnModuleInit {
         permissions: [],
         contributes: {},
       },
-      installed: !!entry,
-      enabled: !!entry?.enabled,
+      installed: !!installedManifest,
+      enabled: !!installedManifest && !!entry?.enabled,
       installedVersion,
       hasUpdate: !!entry && !!installedVersion && compareVersion(item.version, installedVersion) > 0,
       category: item.category,
@@ -274,14 +274,29 @@ export class RemoteMarketService implements OnModuleInit {
 
     try {
       const entry = readState().plugins[id]
+      if (entry?.pendingRemoval) {
+        throw new BadRequestException(`插件 ${id} 仍有文件被占用，请先重启服务完成卸载`)
+      }
       const item = index.plugins.find((candidate) => candidate.id === id)
       if (!item) throw new NotFoundException(`远程市场中没有插件 ${id}`)
 
-      // 已是同版本：确保启用，不重复下载
+      // 同版本也须检查整条依赖链，不能仅凭 state.json 的版本号跳过损坏的依赖。
+      const installDependencies = async (manifest: PluginManifest) => {
+        for (const dep of Object.keys(manifest.dependencies ?? {})) {
+          if (!index.plugins.some(candidate => candidate.id === dep)) {
+            throw new BadRequestException(`插件 ${id} 的硬依赖 ${dep} 不在远程市场索引中，安装中止`)
+          }
+          await this.installRecursive(index, dep, installed, visiting, licenseKey)
+        }
+      }
       const installedManifest = readInstalledManifest(id)
       if (installedManifest && entry && installedManifest.version === item.version) {
-        setEntry(id, { ...entry, enabled: true })
-        if (!installed.includes(id)) installed.push(id)
+        await installDependencies(installedManifest)
+        // 只启用用户选中的插件，保留已有依赖的手动停用状态。
+        if (visiting.size === 1) {
+          setEntry(id, { ...entry, enabled: true })
+          installed.push(id)
+        }
         return
       }
 
@@ -293,18 +308,7 @@ export class RemoteMarketService implements OnModuleInit {
         const manifest = this.readUnpackedManifest(tmpDir, id)
         this.validateManifest(manifest)
 
-        // 硬依赖先装：市场索引里没有该依赖就直接报错，绝不去本地目录找替代品
-        for (const dep of Object.keys(manifest.dependencies ?? {})) {
-          const depEntry = readState().plugins[dep]
-          const depItem = index.plugins.find((candidate) => candidate.id === dep)
-          if (depEntry?.version && depEntry.version === depItem?.version) continue
-          if (!depItem) {
-            throw new BadRequestException(
-              `插件 ${id} 的硬依赖 ${dep} 不在远程市场索引中，安装中止`,
-            )
-          }
-          await this.installRecursive(index, dep, installed, visiting, licenseKey)
-        }
+        await installDependencies(manifest)
 
         // 原子提交：旧版先改名备份 → 新目录就位 → 成功后删除备份
         const target = path.join(pluginsRootDir(), id)

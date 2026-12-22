@@ -163,6 +163,7 @@ namespace BokiShell
             string nodeModules = Path.Combine(serverDir, "node_modules");
 
             psi.EnvironmentVariables["NODE_ENV"] = "production";
+            psi.EnvironmentVariables["BOKI_DESKTOP_MANAGED"] = "1";
             psi.EnvironmentVariables["APP_PORT"] = port.ToString();
             psi.EnvironmentVariables["APP_PREFIX"] = "api";
             psi.EnvironmentVariables["DB_DATABASE"] = AppPaths.DbFile;

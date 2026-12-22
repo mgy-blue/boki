@@ -13,6 +13,7 @@ import type { Response } from 'express'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { PluginsService } from './plugins.service'
+import { readInstalledManifest } from './plugin.loader'
 import { pluginsRootDir } from './plugin.paths'
 import { Public } from '../common/decorators/public.decorator'
 import { RequirePermissions } from '../common/decorators/permissions.decorator'
@@ -39,6 +40,14 @@ export class PluginsController {
   @Operation('查询插件详情')
   detail(@Param('id') id: string) {
     return this.service.detail(id)
+  }
+
+  @Post('restart')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('system:plugin')
+  @Operation('重启服务以加载插件')
+  restart() {
+    return this.service.restart()
   }
 
   @Post(':id/enable')
@@ -79,11 +88,15 @@ export class PluginAssetsController {
     const rel = Array.isArray(rawPath) ? rawPath.join('/') : String(rawPath ?? '')
     const root = path.resolve(pluginsRootDir(), id)
     const file = path.resolve(root, rel)
-    if (!file.startsWith(root + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+    const resources = readInstalledManifest(id)?.contributes
+    const isClientAsset = file.startsWith(path.join(root, 'client') + path.sep) ||
+      [resources?.client, resources?.style].some(asset => asset && path.resolve(root, asset) === file)
+    if (!file.startsWith(root + path.sep) || !isClientAsset || !fs.statSync(file, { throwIfNoEntry: false })?.isFile()) {
       res.status(404).json({ code: 404, message: '资源不存在' })
       return
     }
     res.setHeader('Cache-Control', 'no-cache')
-    res.sendFile(file)
+    // 以插件目录为根检查相对路径，避免 Express 将上层 .boki-dev 误判为隐藏资源。
+    res.sendFile(path.relative(root, file), { root })
   }
 }

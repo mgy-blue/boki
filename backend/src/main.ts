@@ -102,6 +102,13 @@ async function bootstrap(): Promise<void> {
   registerRestartableApp(app)
 
   await listenWithRetry(app, port, logger)
+  // 本地开发启动器通过 IPC 关闭服务，让 SQLite 正常提交并释放连接。
+  if (process.env.BOKI_DEV_MANAGED === '1' && process.send) {
+    process.once('disconnect', async () => {
+      await app.close()
+      process.exit(0)
+    })
+  }
 
   // schema 同步已完成，清理一次性标记
   if (pendingSync) clearSyncRequired()
@@ -329,7 +336,7 @@ async function listenWithRetry(
   const maxAttempts = 20
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      await app.listen(port, '0.0.0.0')
+      await app.listen(port, process.env.APP_HOST || '0.0.0.0')
       return
     } catch (err) {
       const code = (err as NodeJS.ErrnoException)?.code

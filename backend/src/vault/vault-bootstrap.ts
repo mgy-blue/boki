@@ -273,9 +273,9 @@ export async function startVaultConvertShell(
 
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject)
-    // 不指定 host，让它绑定 ::（dual-stack）：Windows 上 localhost 会先解析 ::1，
+    // 默认不指定 host，让它绑定 ::（dual-stack）：Windows 上 localhost 会先解析 ::1，
     // 显式绑 0.0.0.0 会导致 .NET/PowerShell 客户端连 ::1 被拒。
-    server.listen(port, () => {
+    server.listen(port, process.env.APP_HOST || undefined, () => {
       server.removeListener('error', reject)
       resolve()
     })
