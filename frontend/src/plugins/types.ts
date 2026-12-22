@@ -6,6 +6,7 @@ export interface PluginManifest {
   id: string
   name: string
   version: string
+  trust?: string
   description?: string
   icon?: string
   contributes?: {

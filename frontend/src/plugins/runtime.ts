@@ -1,6 +1,7 @@
 import { ref, type Component } from 'vue'
 import type { RouteRecordRaw } from 'vue-router'
 import { get } from '@/api'
+import { registerVoiceCompatibility } from './voice-compat'
 import type {
   PluginClientDefinition,
   PluginManifest,
@@ -168,6 +169,7 @@ export async function ensurePluginsLoaded(): Promise<void> {
         continue
       }
       state.defs[manifest.id] = def
+      registerVoiceCompatibility(manifest, def)
       try {
         def.setup?.({ manifest })
       } catch (err) {

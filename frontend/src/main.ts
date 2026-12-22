@@ -1,5 +1,4 @@
 import { createApp } from 'vue'
-import * as Vue from 'vue'
 import { createPinia } from 'pinia'
 import * as Pinia from 'pinia'
 import * as VueRouter from 'vue-router'
@@ -19,6 +18,7 @@ import router, { resetBusinessRoutes } from './router'
 import { setupDirectives } from './directives/permission'
 import { setUnauthorizedHandler } from '@/api'
 import { useUserStore } from './stores/user'
+import { pluginVue } from './plugins/voice-compat'
 
 /**
  * 插件运行时共享依赖。
@@ -28,7 +28,7 @@ import { useUserStore } from './stores/user'
  */
 function installPluginGlobals(): void {
   Object.assign(window, {
-    Vue,
+    Vue: pluginVue,
     VueRouter,
     Pinia,
     ElementPlus: ElementPlusNs,
