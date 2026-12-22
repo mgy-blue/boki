@@ -58,6 +58,30 @@ export const companyApi = {
 }
 
 // ============ 工作台 / 系统 ============
+export interface SubscriptionStatus {
+  version: string
+  installed: boolean
+  canDownload: boolean
+  local: boolean
+  loggedIn: boolean
+  message: string
+}
+
+export interface SubscriptionProfile {
+  email: string
+  models: { id: string; name: string; isDefault: boolean }[]
+}
+
+export const chatGptApi = {
+  status: () => get<SubscriptionStatus>('/ai/chatgpt/status'),
+  profile: () => get<SubscriptionProfile>('/ai/chatgpt/profile'),
+  install: () => post<SubscriptionStatus>('/ai/chatgpt/install', {}, { timeout: 210000 }),
+  login: () => post<SubscriptionStatus>('/ai/chatgpt/login', {}, { timeout: 195000 }),
+  logout: () => post<SubscriptionStatus>('/ai/chatgpt/logout'),
+  test: (model: string, timeoutMs: number) =>
+    post<{ ok: boolean; latencyMs: number; model: string }>('/ai/chatgpt/test', { model, timeoutMs }, { timeout: 75000 }),
+}
+
 export const systemApi = {
   dashboard: () => get<any>('/system/dashboard'),
   restart: () => post<HealthInfo>('/system/restart'),
@@ -110,6 +134,7 @@ export const systemApi = {
       timeoutMs: number
       apiKeyMasked: string | null
       ready: boolean
+      subscription?: SubscriptionStatus
       providers: Array<{
         id: string
         name: string

@@ -54,7 +54,9 @@ export class CompanyScopeInterceptor implements NestInterceptor {
     return new Observable((subscriber) => {
       void this.ensureUsable(companyId, user?.sub)
         .then(() => {
-          runWithCompany({ companyId, userId: user?.sub }, () => {
+          const localRequest = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '') &&
+            !req.headers.forwarded && !req.headers['x-forwarded-for']
+          runWithCompany({ companyId, userId: user?.sub, localRequest }, () => {
             next.handle().subscribe(subscriber)
           })
         })

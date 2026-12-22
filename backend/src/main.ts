@@ -6,6 +6,7 @@ import { NestFactory, Reflector } from '@nestjs/core'
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { NextFunction, Request, Response } from 'express'
 import { AppModule } from './modules/app.module'
+import { ChatGptController } from './modules/ai-bridge/chatgpt-adapter'
 import { loadPluginRuntime } from './plugins/plugin.loader'
 import { clearSyncRequired } from './plugins/plugin.state'
 import { syncRequiredMarker } from './plugins/plugin.paths'
@@ -65,6 +66,7 @@ async function bootstrap(): Promise<void> {
     { bufferLogs: false },
   )
 
+  app.get(ChatGptController).attach(app, runtime)
   app.setGlobalPrefix(prefix)
 
   // 全局校验管道

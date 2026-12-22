@@ -5,6 +5,7 @@ import { AiDocTypeConfigService } from './doc-type-config.service'
 import { AiDocTypeResolver } from './doc-type.resolver'
 import { DocSubmitAction } from './doc-submit.action'
 import { TokenStore } from './token.store'
+import { ChatGptController } from './chatgpt-adapter'
 
 export * from './protocol'
 export * from './landing'
@@ -50,6 +51,7 @@ export class CoreAiActions implements OnModuleInit {
  */
 @Global()
 @Module({
+  controllers: [ChatGptController],
   providers: [
     AiActionRegistry,
     AiDocTypeRegistry,

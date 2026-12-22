@@ -85,6 +85,7 @@ export class LogInterceptor implements NestInterceptor {
         if ('password' in redacted) redacted.password = '***'
         if ('newPassword' in redacted) redacted.newPassword = '***'
         if ('oldPassword' in redacted) redacted.oldPassword = '***'
+        if ('apiKey' in redacted) redacted.apiKey = '***'
         paramsText = JSON.stringify(redacted).slice(0, 1000)
       }
     } catch {

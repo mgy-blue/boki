@@ -103,6 +103,9 @@ function buildRoutes(
 
     if (item.component === '__layout__') {
       record.component = () => import('@/components/layout/AppLayout.vue')
+    } else if (manifest.id === 'ai' && manifest.version.startsWith('1.') && item.component === 'SystemAiPage') {
+      // AI 1.x 的通用表单只有 URL / API Key。保留市场插件的路由、权限及启停条件。
+      record.component = () => import('@/views/system/ai/index.vue')
     } else if (item.component) {
       record.component = findComponent(def, item.component)
     }

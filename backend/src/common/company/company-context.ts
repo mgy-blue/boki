@@ -10,6 +10,7 @@ export interface CompanyContextStore {
   companyId: string
   companyName?: string
   userId?: string
+  localRequest?: boolean
 }
 
 const storage = new AsyncLocalStorage<CompanyContextStore>()
