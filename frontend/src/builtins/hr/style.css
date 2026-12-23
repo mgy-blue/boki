@@ -1,0 +1,128 @@
+/* SPDX-License-Identifier: Apache-2.0
+ * Adapted from the official BOKI hr 1.0.4 implementation for built-in use.
+ */
+.ocr-upload__drop[data-v-0b5288a7] .el-upload-dragger {
+  padding: 18px 12px;
+}
+.ocr-upload__icon[data-v-0b5288a7] {
+  font-size: 36px;
+  color: var(--el-color-primary);
+}
+.ocr-upload__text[data-v-0b5288a7] {
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--app-text-secondary, #606266);
+}
+.ocr-upload__text em[data-v-0b5288a7] {
+  color: var(--el-color-primary);
+  font-style: normal;
+}
+.ocr-upload__tip[data-v-0b5288a7] {
+  font-size: 12px;
+  color: var(--app-text-secondary, #909399);
+  line-height: 1.6;
+}
+.ocr-upload__actions[data-v-0b5288a7] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.ocr-upload__hint[data-v-0b5288a7] {
+  font-size: 12px;
+  color: var(--app-text-secondary, #909399);
+}
+.ocr-upload__camera[data-v-0b5288a7] {
+  display: none;
+}
+.ocr-card[data-v-0b5288a7] {
+  margin-top: 12px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+  padding: 10px 12px;
+}
+.ocr-card__head[data-v-0b5288a7] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ocr-card__file[data-v-0b5288a7] {
+  font-size: 13px;
+  font-weight: 600;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ocr-card__spacer[data-v-0b5288a7] {
+  flex: 1;
+}
+.ocr-card__alert[data-v-0b5288a7] {
+  margin: 8px 0;
+}
+.ocr-card__loading[data-v-0b5288a7] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0;
+  font-size: 13px;
+  color: var(--app-text-secondary, #909399);
+}
+.ocr-card__na[data-v-0b5288a7] {
+  color: var(--app-text-secondary, #c0c4cc);
+}
+.ocr-card__foot[data-v-0b5288a7] {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 10px;
+}
+.ocr-card__count[data-v-0b5288a7] {
+  font-size: 12px;
+  color: var(--app-text-secondary, #909399);
+}.batch__icon[data-v-6b8bb540] {
+  font-size: 34px;
+  color: var(--el-color-primary);
+}
+.batch__text[data-v-6b8bb540] {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--app-text-secondary, #606266);
+}
+.batch__text em[data-v-6b8bb540] {
+  color: var(--el-color-primary);
+  font-style: normal;
+}
+.batch__actions[data-v-6b8bb540] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+}
+.batch__hint[data-v-6b8bb540] {
+  font-size: 12px;
+  color: var(--app-text-secondary, #909399);
+}
+.batch__camera[data-v-6b8bb540] {
+  display: none;
+}
+.batch__table[data-v-6b8bb540] {
+  margin-top: 4px;
+}
+.batch__file[data-v-6b8bb540] {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.batch__muted[data-v-6b8bb540] {
+  font-size: 12px;
+  color: var(--app-text-secondary, #909399);
+}
+.batch__summary[data-v-6b8bb540] {
+  float: left;
+  font-size: 12px;
+  color: var(--app-text-secondary, #909399);
+  line-height: 32px;
+}

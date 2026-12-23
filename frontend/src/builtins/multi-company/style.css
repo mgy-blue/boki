@@ -1,0 +1,14 @@
+/* SPDX-License-Identifier: Apache-2.0
+ * Adapted from the official BOKI multi-company 1.0.0 implementation for built-in use.
+ */
+.mb12[data-v-38380be6] {
+  margin-bottom: 12px;
+}
+.role-tag[data-v-38380be6] {
+  margin-right: 4px;
+}
+.form-hint[data-v-38380be6] {
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+  line-height: 32px;
+}

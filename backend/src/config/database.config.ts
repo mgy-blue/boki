@@ -2,10 +2,12 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { TypeOrmModuleOptions } from '@nestjs/typeorm'
 import { entities as coreEntities } from '../entities'
-import { syncRequiredMarker } from '../plugins/plugin.paths'
+import { Contract } from '../builtins/contracts/server/modules/contracts/contract.entity'
+import { AiVoiceAudit } from '../builtins/voice/server/modules/ai-ops/bridge/entities/ai-voice-audit.entity'
 import { getBootKeyHex } from '../vault/keystore'
 import { CreateZeroTaxFiling1797940800000 } from '../db/migrations/1797940800000-create-zero-tax-filing'
 import { ExpandTaxFiling1797944400000 } from '../db/migrations/1797944400000-expand-tax-filing'
+import { CreateBuiltinTables1797948000000 } from '../db/migrations/1797948000000-create-builtin-tables'
 
 /**
  * 解析数据库文件路径（相对 backend 目录）
@@ -24,7 +26,6 @@ export function resolveDatabasePath(): string {
  * 是否需要执行 schema 同步。
  *
  * - 全新数据库：必须建表
- * - 安装插件后：`.sync-required` 标记存在，建表后由 main.ts 清理
  * - 其他情况：默认关闭，避免每次启动都扫描/改表
  * - `DB_SYNCHRONIZE=true|false` 可显式覆盖
  */
@@ -38,7 +39,7 @@ export function shouldSynchronize(database: string): boolean {
   } catch {
     // ignore
   }
-  return fs.existsSync(syncRequiredMarker())
+  return false
 }
 
 /**
@@ -47,18 +48,19 @@ export function shouldSynchronize(database: string): boolean {
  * 驱动：`better-sqlite3` 这个包名下装的是 `better-sqlite3-multiple-ciphers`
  * （npm alias，见 package.json）。不设 cipher 时行为与原生 better-sqlite3 完全一致，
  * 因此未启用加密的部署零感知。
- *
- * @param pluginEntities 已安装插件实体（含停用插件，保留其表结构）
  */
-export function buildDatabaseOptions(pluginEntities: any[] = []): TypeOrmModuleOptions {
+export function buildDatabaseOptions(): TypeOrmModuleOptions {
   const database = resolveDatabasePath()
-  const entities = [...coreEntities, ...pluginEntities.filter(Boolean)]
 
   return {
     type: 'better-sqlite3',
     database,
-    entities,
-    migrations: [CreateZeroTaxFiling1797940800000, ExpandTaxFiling1797944400000],
+    entities: [...coreEntities, Contract, AiVoiceAudit],
+    migrations: [
+      CreateZeroTaxFiling1797940800000,
+      ExpandTaxFiling1797944400000,
+      CreateBuiltinTables1797948000000,
+    ],
     migrationsRun: true,
     synchronize: shouldSynchronize(database),
     logging: process.env.DB_LOGGING === 'true',

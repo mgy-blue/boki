@@ -92,7 +92,7 @@ function runNpm(npmArgs, cwd) {
 let cachedNodeExe = null
 function nodeExe() {
   if (cachedNodeExe) return cachedNodeExe
-  const candidate = process.env.NODE_EXE || 'C:\\Program Files\\nodejs\\node.exe'
+  const candidate = process.env.NODE_EXE || path.join(repoRoot, '.boki-dev', 'runtime', 'node.exe')
   if (!fs.existsSync(candidate)) fail(`未找到 node.exe：${candidate}（可用 NODE_EXE 环境变量指定）`)
   cachedNodeExe = candidate
   return candidate
@@ -161,8 +161,7 @@ function dirSizeMB(dir) {
 /**
  * 瘦身：只保留 win32-x64 的 CPU 推理能力。
  *
- * AI 原生运行时（onnxruntime-node / sherpa-onnx）与模型已随 ai-runtime / ocr / voice
- * 插件分发，安装包内不再出现，这里只处理其余随包依赖：
+ * 仅裁剪随包依赖中运行时用不到的文件。
  * - @img/sharp-wasm32：Windows x64 已有原生 sharp，wasm 回退不需要；
  * - typescript / ts-node / @types：被 typeorm 的 optional peer 带入，
  *   运行时跑的是 dist 编译产物，不做 TS 即时编译。
@@ -192,6 +191,9 @@ function trimStage() {
 
   // 只给打包器用的目录 / 源码缓存 / 多余构建产物
   for (const rel of [
+    ['onnxruntime-node', 'bin', 'napi-v6', 'darwin'],
+    ['onnxruntime-node', 'bin', 'napi-v6', 'linux'],
+    ['onnxruntime-node', 'bin', 'napi-v6', 'win32', 'arm64'],
     ['typeorm', 'browser'],
     ['better-sqlite3', 'deps'],
     ['pdfkit', '.yarn'],
@@ -221,7 +223,7 @@ function trimStage() {
   }
 
   console.log(
-    `  已剔除跨平台二进制、GPU 推理库、TS 运行时、sourcemap/类型声明/文档（${before.toFixed(1)} MB → ${dirSizeMB(stageServer).toFixed(1)} MB，删除约 ${removedFiles} 个文件）`,
+    `  已剔除非 Windows x64 二进制、TS 运行时、sourcemap/类型声明/文档（${before.toFixed(1)} MB → ${dirSizeMB(stageServer).toFixed(1)} MB，删除约 ${removedFiles} 个文件）`,
   )
 }
 
@@ -267,21 +269,6 @@ const CONTACT = {
   wechat: contactEnv.CONTACT_WECHAT,
 }
 
-// 插件市场地址与验签公钥：出厂安装包必须预置，否则新装客户端看不到插件市场。
-// 客户端不再随包任何插件，全部从远程市场安装，所以这三项属于「必填」而非可选。
-const MARKET_KEYS = ['PLUGIN_MARKET_URL', 'PLUGIN_MARKET_PUBLIC_KEYS']
-const missingMarketKeys = MARKET_KEYS.filter((k) => !contactEnv[k])
-if (missingMarketKeys.length > 0) {
-  fail(
-    `根目录 .env 缺少：${missingMarketKeys.join(', ')}\n` +
-      '  客户端不随包任何插件，出厂安装包必须预置远程插件市场地址与验签公钥，否则插件市场不可用。',
-  )
-}
-const MARKET = {
-  url: contactEnv.PLUGIN_MARKET_URL.trim().replace(/\/+$/, ''),
-  publicKeys: contactEnv.PLUGIN_MARKET_PUBLIC_KEYS.trim(),
-}
-
 // installer-hooks.nsh 的展示行由本脚本以 .env 值重写，
 // 从机制上杜绝两处漂移（旧机制是"校验不一致就报错"，改成"以 .env 为准直接写入"）。
 const hooksPath = path.join(desktopDir, 'installer-hooks.nsh')
@@ -292,9 +279,7 @@ if (!fs.existsSync(hooksPath)) {
 // makensis 编译期把该文件压缩进安装包，运行期释放到 $PLUGINSDIR 供 nsDialogs 显示。
 // 注意：File 的源路径必须用 Windows 反斜杠（正斜杠盘符路径 makensis 解析不到，实测）。
 const logoPath = path.join(desktopDir, 'build', 'installer-logo.bmp')
-if (!fs.existsSync(logoPath)) {
-  fail(`缺少安装器 logo ${logoPath}，请先执行 node scripts/make-icon.mjs 生成`)
-}
+run(nodeExe(), [path.join(desktopDir, 'scripts', 'make-icon.mjs')])
 
 // hooks 必须带 UTF-8 BOM：makensis 对 !include 的子文件靠 BOM 识别字符集，
 // 无 BOM 的 UTF8 中文注释会被按 ACP 解析，编译报 "Bad text encoding"（实测）。
@@ -325,21 +310,6 @@ const hooksOutPath = path.join(desktopDir, 'build', 'installer-hooks.generated.n
 fs.mkdirSync(path.dirname(hooksOutPath), { recursive: true })
 fs.writeFileSync(hooksOutPath, UTF8_BOM + hooksSrc)
 
-// 远程插件市场配置：同样每次打包从 .env 重新生成，随包带到用户机器上
-const marketplaceJs = [
-  '/**',
-  ' * 远程插件市场配置（由 scripts/build-package.mjs 依据仓库根 .env 自动生成，请勿手改）',
-  ' * 客户端不随包任何插件：出厂即指向远程市场，插件由用户自行安装。',
-  ' * 改配置：编辑仓库根 .env → 重新执行 node scripts/build-package.mjs',
-  ' */',
-  'module.exports = {',
-  `  url: ${JSON.stringify(MARKET.url)},`,
-  `  publicKeys: ${JSON.stringify(MARKET.publicKeys)},`,
-  '}',
-  '',
-].join('\n')
-fs.writeFileSync(path.join(desktopDir, 'src', 'marketplace.js'), marketplaceJs)
-log(`插件市场配置已从根 .env 分发（src/marketplace.js → ${MARKET.url}）`)
 log(`身份与联系方式已从根 .env 分发（installer-hooks.nsh → Brand.g.cs）`)
 
 // ---------- 0. 前置检查 ----------
@@ -347,8 +317,8 @@ log(`身份与联系方式已从根 .env 分发（installer-hooks.nsh → Brand.
 log('前置检查')
 const nodeVersion = spawnSync(nodeExe(), ['--version'], { encoding: 'utf8' }).stdout.trim()
 console.log(`  node.exe: ${nodeExe()} (${nodeVersion})`)
-if (!nodeVersion.startsWith('v24.')) {
-  fail(`node.exe 必须是 Node 24（better-sqlite3 ABI 137），当前为 ${nodeVersion}`)
+if (nodeVersion !== 'v24.4.1') {
+  fail(`node.exe 必须是 Node 24.4.1（better-sqlite3 ABI 137），当前为 ${nodeVersion}`)
 }
 if (process.version !== nodeVersion) {
   console.log(`  构建脚本由 ${process.version} 执行，依赖安装统一改用随包的 ${nodeVersion}，避免 ABI 错配`)
@@ -363,7 +333,7 @@ if (skipWeb) {
   // 先清掉旧 dist：vite 的 emptyOutDir 在其包内做递归删除，
   // 部分安全壳环境会拦截（批量删除保护），预清理后它无事可做。
   rmrf(path.join(frontendDir, 'dist'))
-  runNpm(['run', 'build'], frontendDir)
+  runNpm(['run', 'build', '--', '--emptyOutDir', 'false'], frontendDir)
 }
 if (!fs.existsSync(path.join(frontendDir, 'dist', 'index.html'))) {
   fail('前端产物缺失 frontend/dist/index.html')
@@ -371,14 +341,10 @@ if (!fs.existsSync(path.join(frontendDir, 'dist', 'index.html'))) {
 
 // ---------- 2. 构建后端 ----------
 
-// nest build 走 tsc 增量编译（tsconfig.build.tsbuildinfo 落在 dist 内）。
-// 一旦增量状态与实际输出不一致（例如某个 dist 文件被外部删除、
-// 或历史构建残留了过期签名），tsc 会认为该文件「无需重新生成」而跳过补齐，
-// 结果是 dist 看似存在、实则缺少 app.module 依赖的模块，装完运行才崩 MODULE_NOT_FOUND。
-// 打包场景要的是「完整可用」，因此先清空 dist 与增量信息，做一次全量编译。
+// 从源码全量编译，避免历史构建产物进入安装包。
 log('构建后端（全量重编，先清空 dist 与增量缓存）')
 rmrf(path.join(backendDir, 'dist'))
-runNpm(['run', 'build'], backendDir)
+run(nodeExe(), ['node_modules/typescript/bin/tsc', '-p', 'tsconfig.json', '--incremental', 'false'], { cwd: backendDir })
 if (!fs.existsSync(path.join(backendDir, 'dist', 'main.js'))) {
   fail('后端产物缺失 backend/dist/main.js')
 }
@@ -395,21 +361,29 @@ console.log(`  ${dirSizeMB(stageWeb).toFixed(1)} MB`)
 log('暂存后端产物 → stage/server')
 fs.mkdirSync(stageServer, { recursive: true })
 
-// 4.1 构建产物（模型与 AI 运行时由插件市场分发，安装包内不再携带）
+// 4.1 后端与离线模型
 rmrf(path.join(stageServer, 'dist'))
 copyDir(path.join(backendDir, 'dist'), path.join(stageServer, 'dist'))
-// 清掉历史构建残留的模型目录，否则会被原样带进安装包
+const ocrFiles = ['det.onnx', 'cls.onnx', 'rec.onnx', 'ppocrv6_dict.txt']
+const asrFiles = ['encoder.int8.onnx', 'decoder.onnx', 'joiner.int8.onnx', 'tokens.txt']
+const models = [
+  { dir: 'ocr', files: ocrFiles, fetch: 'models:fetch' },
+  { dir: 'asr/zipformer-zh-streaming-int8', files: asrFiles, fetch: 'models:fetch-asr' },
+]
 rmrf(path.join(stageServer, 'models'))
+for (const model of models) {
+  const source = path.join(backendDir, 'models', model.dir)
+  if (model.files.some(file => !fs.statSync(path.join(source, file), { throwIfNoEntry: false })?.size)) {
+    runNpm(['run', model.fetch], backendDir)
+  }
+  const target = path.join(stageServer, 'models', model.dir)
+  fs.mkdirSync(target, { recursive: true })
+  for (const file of model.files) fs.copyFileSync(path.join(source, file), path.join(target, file))
+}
 
-// 4.1.5 不随包任何插件与本地市场目录。
-// 新装客户端插件目录为空，插件一律由用户在「插件市场」里从远程市场自行安装；
-// 装好后落在 BOKI_PLUGINS_DIR（桌面端 = ProgramData\BOKI\plugins）。
-// 旧实现曾把 backend/data/plugins 种子和 boki-market/plugins 目录打进包里，
-// 结果是「没配远程地址也能看到自己的包」，问题被掩盖——这里连同兜底一起删除。
-const staleSeed = path.join(stageServer, 'data', 'plugins')
-rmrf(staleSeed)
-const staleMarket = path.join(stageServer, 'marketplace')
-rmrf(staleMarket)
+// 清除重复使用的暂存目录中旧版本留下的插件文件。
+rmrf(path.join(stageServer, 'data', 'plugins'))
+rmrf(path.join(stageServer, 'marketplace'))
 
 fs.copyFileSync(path.join(backendDir, 'package.json'), path.join(stageServer, 'package.json'))
 fs.copyFileSync(
@@ -429,7 +403,7 @@ if (skipDeps && fs.existsSync(path.join(stageServer, 'node_modules'))) {
   runNpm(['ci', '--omit=dev', '--no-audit', '--no-fund'], stageServer)
 }
 
-// 4.4 瘦身：剔除与 win32-x64 CPU 推理无关的二进制
+// 4.4 瘦身：保留 Windows x64 推理依赖。
 trimStage()
 
 // 4.5 原生模块运行校验：必须用「随包发布的那一个 node.exe」真实加载一次。
@@ -469,6 +443,8 @@ const probeScript = [
   "if(!row||row.a!=='ok')throw new Error('加密分支功能验证失败：带 key 读不回数据')",
   "require('sharp')",
   "require('@napi-rs/canvas')",
+  "require('onnxruntime-node')",
+  "require('sherpa-onnx-node')",
   "console.log('NATIVE_OK','sqlcipher-functional')",
 ].join(';')
 const probe = spawnSync(path.join(stageServer, 'node.exe'), ['-e', probeScript], {
@@ -487,15 +463,10 @@ if (probe.status !== 0 || !(probe.stdout || '').includes('NATIVE_OK')) {
 console.log('  原生依赖已用随包 node.exe 实测加载通过')
 console.log(`  server 暂存体积 ${dirSizeMB(stageServer).toFixed(1)} MB`)
 
-// ---------- 5. 图标 ----------
-
-log('生成应用图标')
-run(process.execPath, [path.join(desktopDir, 'scripts', 'make-icon.mjs')])
-
 // ---------- 5.5 WebView2 轻壳 ----------
 //
 // 应用本身只是「本地 Node 服务 + 浏览器窗口」。壳用 WinForms + 系统 WebView2：
-// 壳本体不到 5 MB，浏览器内核由系统 Edge 提供，安装包整体可压到 100 MB 以内。
+// 壳使用系统 WebView2，安装包的主要体积来自本地推理模型。
 
 log('准备 WebView2 SDK')
 const webviewSdk = ensureWebView2Sdk(desktopDir, log, fail)
@@ -513,8 +484,6 @@ generateBrand(desktopDir, {
   phone: CONTACT.phone,
   wechat: CONTACT.wechat,
   version: appVersion,
-  marketUrl: MARKET.url,
-  marketPublicKeys: MARKET.publicKeys,
 })
 
 const stageShellDir = path.join(desktopDir, 'stage-shell')
@@ -522,6 +491,9 @@ log('暂存安装目录 → stage-shell')
 rmrf(stageShellDir)
 compileShell(desktopDir, stageShellDir, webviewSdk, log, fail)
 stageShell(desktopDir, stageShellDir, stageServer, stageWeb, log, fail)
+for (const license of ['LICENSE', 'LICENSE-APACHE-2.0']) {
+  fs.copyFileSync(path.join(repoRoot, license), path.join(stageShellDir, license))
+}
 console.log(`  stage-shell 体积 ${dirSizeMB(stageShellDir).toFixed(1)} MB`)
 
 // ---------- 6. NSIS 出安装包 ----------
@@ -580,6 +552,9 @@ const requiredInPackage = [
   'resources/server/node_modules/@nestjs/core/package.json',
   'resources/server/node_modules/better-sqlite3/build/Release/better_sqlite3.node',
   'resources/server/node_modules/sharp/package.json',
+  'resources/server/node_modules/onnxruntime-node/package.json',
+  'resources/server/node_modules/sherpa-onnx-node/package.json',
+  ...models.flatMap(model => model.files.map(file => 'resources/server/models/' + model.dir + '/' + file)),
   'resources/web/index.html',
 ]
 const missing = requiredInPackage.filter((rel) => !fs.existsSync(path.join(stageShellDir, rel)))
@@ -587,20 +562,7 @@ if (missing.length) {
   fail(`安装目录缺少以下文件，安装后无法运行：\n  ${missing.join('\n  ')}`)
 }
 
-// AI 运行时与模型必须由插件市场分发：一旦重新混入安装包，瘦身成果会被静默回退
-const forbiddenInPackage = [
-  'resources/server/models',
-  'resources/server/node_modules/onnxruntime-node',
-  'resources/server/node_modules/onnxruntime-common',
-  'resources/server/node_modules/sherpa-onnx-node',
-  'resources/server/node_modules/sherpa-onnx-win-x64',
-]
-const leakedAi = forbiddenInPackage.filter((rel) => fs.existsSync(path.join(stageShellDir, rel)))
-if (leakedAi.length) {
-  fail(`安装目录混入了应由插件分发的 AI 运行时/模型：\n  ${leakedAi.join('\n  ')}`)
-}
-
-// 出厂包必须是零插件：残留种子目录会让新装机器带上「自己的包」，掩盖市场问题
+// 构建目录不得携带旧版安装器的扩展文件。
 const bundledPluginDirs = [
   path.join(stageShellDir, 'resources', 'server', 'data', 'plugins'),
   path.join(stageShellDir, 'resources', 'server', 'marketplace'),

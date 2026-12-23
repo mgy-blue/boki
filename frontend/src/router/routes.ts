@@ -150,7 +150,6 @@ export const businessRoutes: RouteRecordRaw[] = [
   {
     path: '/system',
     component: AppLayout,
-    // 用户/角色/权限页面已迁入 iam 插件，内核兜底指向操作日志
     redirect: '/system/logs',
     meta: { title: '系统管理', permission: 'system' },
     children: [
@@ -166,12 +165,6 @@ export const businessRoutes: RouteRecordRaw[] = [
         name: 'SystemBackup',
         component: () => import('@/views/system/backup/index.vue'),
         meta: { title: '数据备份', permission: 'system:backup' },
-      },
-      {
-        path: 'plugins',
-        name: 'SystemPlugins',
-        component: () => import('@/views/system/plugins/index.vue'),
-        meta: { title: '插件市场', permission: 'system:plugin' },
       },
       {
         path: 'profile',

@@ -48,7 +48,7 @@ const basicStore = useBasicStore()
 
 const currentName = computed(() => userStore.companyName || '未选择公司')
 
-/** 公司管理页由 multi-company 插件贡献；未安装/无权限时不展示入口 */
+/** 按当前角色权限展示记账公司管理入口 */
 const canManage = computed(() => router.hasRoute('SystemCompanies'))
 
 /** 切换公司后需清空按公司缓存的基础档案，再回到工作台 */

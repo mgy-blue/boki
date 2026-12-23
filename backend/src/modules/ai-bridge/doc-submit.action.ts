@@ -95,7 +95,7 @@ export class DocSubmitAction implements ActionAdapter {
         warnings: [
           types.length
             ? `请说明单据类型：${types.map((item) => item.title).join('、')}`
-            : '当前没有可用的单据类型，请先启用对应插件（如人事 hr）',
+            : '当前账号没有可提交的单据类型',
         ],
       }
     }

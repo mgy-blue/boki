@@ -8,8 +8,6 @@ import { Department } from '../../entities/department.entity'
 import { Project } from '../../entities/project.entity'
 import { Employee } from '../../entities/hr.entity'
 import { InitialBalance } from '../../entities/initial-balance.entity'
-import { VouchersModule } from '../vouchers/vouchers.module'
-import { InitialBalanceModule } from '../initial-balance/initial-balance.module'
 import { ClosingService } from './closing.service'
 import { ClosingController } from './closing.controller'
 
@@ -31,8 +29,6 @@ import { ClosingController } from './closing.controller'
       Employee,
       InitialBalance,
     ]),
-    VouchersModule,
-    InitialBalanceModule,
   ],
   controllers: [ClosingController],
   providers: [ClosingService],

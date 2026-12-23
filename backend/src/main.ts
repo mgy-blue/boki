@@ -7,9 +7,6 @@ import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { NextFunction, Request, Response } from 'express'
 import { AppModule } from './modules/app.module'
 import { ChatGptController } from './modules/ai-bridge/chatgpt-adapter'
-import { loadPluginRuntime } from './plugins/plugin.loader'
-import { clearSyncRequired } from './plugins/plugin.state'
-import { syncRequiredMarker } from './plugins/plugin.paths'
 import { HttpExceptionFilter } from './common/filters/http-exception.filter'
 import { LogInterceptor } from './common/interceptors/log.interceptor'
 import { TransformInterceptor } from './common/interceptors/transform.interceptor'
@@ -38,17 +35,6 @@ import { encryptLegacyAttachments } from './vault/vault-attachments'
 async function bootstrap(): Promise<void> {
   const logger = new Logger('Bootstrap')
 
-  // 插件运行时：加载用户已安装的插件（新客户端为空，一律从插件市场自行安装），
-  // 再把模块与实体交给 Nest / TypeORM
-  const runtime = loadPluginRuntime()
-  for (const error of runtime.errors) {
-    logger.warn(`插件 ${error.id} 未加载：${error.message}`)
-  }
-  if (runtime.plugins.length) {
-    logger.log(`已启用插件：${runtime.plugins.map((p) => `${p.manifest.id}@${p.manifest.version}`).join(', ')}`)
-  }
-  const pendingSync = fs.existsSync(syncRequiredMarker())
-
   const prefix = process.env.APP_PREFIX || 'api'
   const port = Number(process.env.APP_PORT || 3000)
 
@@ -62,11 +48,11 @@ async function bootstrap(): Promise<void> {
   await prepareVault(vaultMeta, port, prefix, logger)
 
   const app = await NestFactory.create<NestExpressApplication>(
-    AppModule.register(runtime.modules, runtime.entities),
+    AppModule,
     { bufferLogs: false },
   )
 
-  app.get(ChatGptController).attach(app, runtime)
+  app.get(ChatGptController).attach(app)
   app.setGlobalPrefix(prefix)
 
   // 全局校验管道
@@ -111,9 +97,6 @@ async function bootstrap(): Promise<void> {
       process.exit(0)
     })
   }
-
-  // schema 同步已完成，清理一次性标记
-  if (pendingSync) clearSyncRequired()
 
   logger.log(`应用已启动: http://localhost:${port}/${prefix}`)
   logger.log(`接口文档: http://localhost:${port}/${prefix}`)

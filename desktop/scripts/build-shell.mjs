@@ -101,8 +101,6 @@ export function generateBrand(desktopDir, brand) {
     `        public const string Phone = ${csString(brand.phone)};`,
     `        public const string Wechat = ${csString(brand.wechat)};`,
     `        public const string Version = ${csString(brand.version)};`,
-    `        public const string MarketUrl = ${csString(brand.marketUrl)};`,
-    `        public const string MarketPublicKeys = ${csString(brand.marketPublicKeys)};`,
     '    }',
     '}',
     '',

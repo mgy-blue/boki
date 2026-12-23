@@ -967,14 +967,6 @@ export const PERMISSION_SEED: SeedPermissionNode[] = [
         type: PermissionType.ACTION,
         sort: 51,
       },
-      {
-        code: 'system:plugin',
-        name: '插件市场',
-        module: 'plugin',
-        type: PermissionType.MENU,
-        path: '/system/plugins',
-        sort: 7,
-      },
     ],
   },
   {
@@ -1024,6 +1016,7 @@ export const PERMISSION_SEED: SeedPermissionNode[] = [
  * 清理时必须先解绑角色关联，避免权限树出现指向不存在菜单的死节点。
  */
 export const OBSOLETE_PERMISSION_CODES = [
+  'system:plugin',
   'ai-voice',
   'ai-voice:use',
   'ai-voice:commit',

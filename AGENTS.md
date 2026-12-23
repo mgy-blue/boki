@@ -2,15 +2,15 @@
 
 ## 环境
 - **开发环境**：`D:\wwwroot\financial`（本仓库，改代码只在这里）。
-- **生产环境**：`C:\ProgramData\BOKI`，含 `config.json`、`data`（SQLite 主库 + backup）、`logs`、`plugins`、`vault.key`。**禁止在开发调试时写入或覆盖该目录**；只有发布安装包后由用户实际运行才会用到。
-- 启动/构建脚本在 `starts/`（开发启动、启动插件市场、清数据、构建市场镜像、生成安装包）。
-- **打包壳**：`desktop/shell`（C# WinForms + 系统 WebView2）+ `desktop/installer.nsi`（NSIS 3）。`build-package.mjs` 首次会下载 WebView2 SDK 与 NSIS 到 `desktop/.cache`（解压 NSIS 需 7-Zip）。目标机需 WebView2 运行时（Win10 1803+/Win11 自带，安装包内置在线安装器兜底）。打包只走 WebView2 轻壳。安装包体积目标 ≤100MB（当前约 44MB）。
+- **生产环境**：`C:\ProgramData\BOKI`，含 `config.json`、`data`（SQLite 主库 + backup）、`logs`、`vault.key`。**禁止在开发调试时写入或覆盖该目录**；只有发布安装包后由用户实际运行才会用到。
+- 本机开发启动脚本在 `starts/`，桌面打包脚本在 `desktop/scripts/`。
+- **打包壳**：`desktop/shell`（C# WinForms + 系统 WebView2）+ `desktop/installer.nsi`（NSIS 3）。`build-package.mjs` 首次会下载 WebView2 SDK 与 NSIS 到 `desktop/.cache`（解压 NSIS 需 7-Zip）。目标机需 WebView2 运行时（Win10 1803+/Win11 自带，安装包内置在线安装器兜底）。打包只走 WebView2 轻壳。安装包体积目标 ≤100MB。离线模型随包分发，构建会报告实际体积。
 
 ## 硬约束
 1. Node 必须用 24.4.1：`C:\Users\yuepeng\AppData\Local\Author Software\nvm\installs\v24.4.1\node.exe`（PATH 上的 node 22 跑 better-sqlite3/sharp 会 ABI 报错）。本机 curl 自测加 `--noproxy '*'`。
 2. 构建用 `--emptyOutDir false`、`backend/nest-cli.json` 的 `deleteOutDir` 保持 `false`，避免安全策略中断清目录。内核重编译用 `tsc -p backend/tsconfig.json --incremental false`。
-3. 插件唯一来源是远程市场：客户端不随包任何插件、无本地插件目录，缺 `PLUGIN_MARKET_URL`/`PLUGIN_MARKET_PUBLIC_KEYS` 一律报错，不加兜底。
-4. 插件包禁止 import 内核组件（会把 AppLayout 等拖进产物）；同一模块类不得在两个父模块重复导入。
+3. 报表和业务功能从源码固定注册。前端使用固定路由和菜单，后端使用 Nest 模块和实体迁移。
+4. 同一模块类不得在两个父模块重复导入。
 5. 数据访问走实体/仓库；改表结构与线上对齐。**恢复主库必须走 `backend/src/vault/pending-restore.ts` 的启动期换文件链路**，运行期不得直接 copy 覆盖主库（WAL 残留会导致库损坏）；恢复前安全备份用 `createBackupSnapshot`（VACUUM INTO）。
 6. 没有明说：提交代码，不进行提交代码
 7. 每个任务完成后，删除测试、调试的代码和数据
@@ -23,4 +23,4 @@
 - **合同与项目口径**：合同（原件 PDF、合同编号、金额、签订/起止日期、分期条款）只在「合同管理」维护并关联项目；「项目管理」仅维护核算维度（编码/名称/客户/备注/状态），不再重复录入负责人、起止日期、合同编号/金额。项目经营台账的合同金额/编号从合同表按项目汇总，凭证按项目辅助核算归集。
 
 ## 提交前自检
-类型检查通过 · 无调试残留（console.log/临时脚本） · 插件依赖方向未反转 · 数据库改动有迁移/兼容 · 生产目录 `C:\ProgramData\BOKI` 未被写入
+类型检查通过 · 无调试残留（console.log/临时脚本） · 业务模块、路由和权限对应 · 数据库改动有迁移/兼容 · 生产目录 `C:\ProgramData\BOKI` 未被写入

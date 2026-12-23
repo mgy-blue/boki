@@ -1,0 +1,50 @@
+/* SPDX-License-Identifier: Apache-2.0
+ * Adapted from the official BOKI contracts 1.1.6 implementation for built-in use.
+ */
+
+.muted[data-v-af8360a5] {
+  color: #9ca3af;
+  font-size: 12px;
+}
+.amt[data-v-af8360a5] {
+  font-weight: 600;
+}
+.amt--advance[data-v-af8360a5] {
+  color: #e6a23c;
+}
+.amt--receivable[data-v-af8360a5] {
+  color: #f56c6c;
+}
+.amt--rest[data-v-af8360a5] {
+  color: #e6a23c;
+}
+.pay-summary[data-v-af8360a5] {
+  display: flex;
+  gap: 24px;
+  font-size: 13px;
+  color: #4b5563;
+  line-height: 32px;
+}
+.preview-body[data-v-af8360a5] {
+  height: 86vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #f5f7fa;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.preview-loading[data-v-af8360a5] {
+  width: 100%;
+  height: 100%;
+}
+.preview-frame[data-v-af8360a5] {
+  width: 100%;
+  height: 100%;
+  border: none;
+}
+.preview-img[data-v-af8360a5] {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}

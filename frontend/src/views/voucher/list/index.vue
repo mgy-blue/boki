@@ -234,7 +234,7 @@
               {{ [auxDrawer.data.bankName, auxDrawer.data.bankAccount].filter(Boolean).join(' / ') || '-' }}
             </el-descriptions-item>
           </el-descriptions>
-          <div class="aux-drawer__hint">员工信息在「人事」插件中维护</div>
+          <div class="aux-drawer__hint">员工信息在「薪酬报销 → 员工管理」中维护</div>
         </template>
 
         <!-- 项目档案 + 关联合同 -->
@@ -301,7 +301,7 @@
             />
           </template>
           <div v-else-if="auxDrawer.contractsState === 'denied'" class="aux-drawer__hint">
-            当前角色无合同管理权限或未安装合同插件，无法显示关联合同
+            当前无法查看关联合同，请检查合同管理权限
           </div>
         </template>
 
@@ -583,7 +583,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Search, Download, Paperclip } from '@element-plus/icons-vue'
-import { voucherApi, partnerApi, employeeApi, projectApi, pluginApi, get, download as downloadFile } from '@/api'
+import { voucherApi, partnerApi, employeeApi, projectApi, get, download as downloadFile } from '@/api'
 import { recordFileUrl } from '@/api/voice'
 import service from '@/api/http'
 import { confirmDelete, ok, usePagedList } from '@/composables/useList'
@@ -827,7 +827,7 @@ function onReceiptClosed() {
 }
 
 // ============ 辅助核算档案抽屉：往来单位 / 项目（含关联合同）/ 员工 ============
-/** 收付款单类型（与现金银行插件保持一致） */
+/** 收付款单类型（与现金银行模块保持一致） */
 const AUX_BIZ_TYPES: Record<string, string> = {
   receipt: '收款单',
   payment: '付款单',
@@ -886,7 +886,7 @@ const auxDrawer = reactive({
   data: null as any,
   /** 项目详情解析出的客户往来单位名 */
   partnerName: '',
-  /** 关联合同（contracts 插件） */
+  /** 关联合同 */
   contracts: [] as any[],
   contractsState: 'hidden' as 'hidden' | 'loading' | 'ok' | 'denied',
   /** 历史单据：凭证 / 收付款单 / 借款 / 报销 / 工资 */
@@ -966,20 +966,6 @@ const auxTitle = computed(() => {
 const partnerTypeLabel = (t?: string) =>
   (({ customer: '客户', supplier: '供应商', both: '客户兼供应商' }) as Record<string, string>)[t ?? ''] ?? t ?? '-'
 
-/** 合同插件是否可用（installed + enabled），只检测一次 */
-const contractsPluginOk = ref<boolean | null>(null)
-async function ensureContractsPlugin(): Promise<boolean> {
-  if (contractsPluginOk.value !== null) return contractsPluginOk.value
-  try {
-    const installed = await pluginApi.installed()
-    const c = (installed ?? []).find((p: any) => p.manifest?.id === 'contracts')
-    contractsPluginOk.value = Boolean(c && c.enabled !== false && !(c as any).missingDependencies?.length)
-  } catch {
-    contractsPluginOk.value = false
-  }
-  return contractsPluginOk.value
-}
-
 async function openAux(kind: 'partner' | 'project' | 'employee', id: string, name?: string) {
   if (!id) return
   resetAuxPager()
@@ -1012,10 +998,8 @@ async function openAux(kind: 'partner' | 'project' | 'employee', id: string, nam
           .then((p: any) => (auxDrawer.partnerName = p?.name ?? ''))
           .catch(() => {})
       }
-      // 关联合同（需安装 contracts 插件且有权限；否则降级为提示）
-      const pluginOk = await ensureContractsPlugin()
       const permOk = userStore.hasPermission('contracts') || userStore.hasRole('admin')
-      if (pluginOk && permOk) {
+      if (permOk) {
         auxDrawer.contractsState = 'loading'
         try {
           const res: any = await get('/contracts', { projectId: id, page: 1, pageSize: 50 })
@@ -1024,7 +1008,7 @@ async function openAux(kind: 'partner' | 'project' | 'employee', id: string, nam
         } catch {
           auxDrawer.contractsState = 'denied'
         }
-      } else if (pluginOk) {
+      } else {
         auxDrawer.contractsState = 'denied'
       }
     }

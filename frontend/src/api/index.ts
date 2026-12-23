@@ -40,9 +40,9 @@ export const authApi = {
 
 // ============ 记账公司管理 ============
 export const companyApi = {
-  /** 内核建账入口：仅当系统还没有任何记账公司时可用（零插件也能建账套） */
+  /** 首次建账入口，系统没有记账公司时可用 */
   bootstrap: (data: any) => post<any>('/companies/bootstrap', data),
-  /** 我可管理的公司（multi-company 插件） */
+  /** 我可管理的公司 */
   mine: () => get<CompanyBrief[]>('/companies'),
   detail: (id: string) => get<any>(`/companies/${id}`),
   create: (data: any) => post<any>('/companies', data),
@@ -512,108 +512,4 @@ export const reportApi = {
   monthlyClose: (params?: Record<string, any>) => get<any>('/reports/monthly-close', params),
   overview: (params?: Record<string, any>) => get<any>('/reports/overview', params),
   cockpit: (params?: Record<string, any>) => get<any>('/reports/cockpit', params),
-}
-
-// ============ 插件市场 ============
-export interface PluginManifest {
-  id: string
-  name: string
-  version: string
-  apiVersion: string
-  description?: string
-  icon?: string
-  author?: string
-  license?: string
-  trust?: string
-  scopeMode?: string
-  kind?: string
-  dependencies?: Record<string, string>
-  /** 软依赖：仅共享数据/接口，停用后相关功能降级，不拦截、不隐藏 */
-  optionalDependencies?: Record<string, string>
-  permissions?: string[]
-  contributes?: Record<string, any>
-}
-
-export interface MarketPlugin {
-  manifest: PluginManifest
-  installed: boolean
-  enabled: boolean
-  installedVersion?: string
-  hasUpdate: boolean
-}
-
-export interface InstalledPlugin {
-  manifest: PluginManifest
-  enabled: boolean
-  restartRequired?: boolean
-  installedAt: string
-  dir: string
-  /** 是否有更新：前端用远程市场目录比对（内核不持有目录版本） */
-  hasUpdate?: boolean
-  /** 硬依赖中缺失（未安装/未启用）的项；此时插件会从菜单隐藏 */
-  missingDependencies?: string[]
-}
-
-export interface PluginActionResult {
-  id: string
-  restartRequired: boolean
-  installed?: string[]
-  enabled?: boolean
-  keepData?: boolean
-}
-
-// ============ 远程插件市场（boki-market 独立服务端）============
-
-export interface RemoteMarketCategory {
-  id: string
-  name: string
-  parentId?: string | null
-  sort?: number
-  icon?: string
-}
-
-export interface RemoteMarketPlugin extends MarketPlugin {
-  kind?: string
-  category?: string
-  categories?: string[]
-  price?: number
-  currency?: string
-  download?: string
-  sha256?: string
-  size?: number
-}
-
-export interface RemoteMarketCatalog {
-  market?: string
-  publishedAt?: string
-  version?: number
-  categories?: RemoteMarketCategory[]
-  plugins: RemoteMarketPlugin[]
-}
-
-export interface RemoteMarketStatus {
-  enabled: boolean
-  url?: string
-  market?: string
-  snapshotVersion?: number
-  publishedAt?: string
-  snapshotStale?: boolean
-  publicKeysConfigured: boolean
-  /** 不可用原因（未配置地址 / 健康检查失败），原样展示给管理员 */
-  error?: string
-}
-
-export const pluginApi = {
-  installed: () => get<InstalledPlugin[]>('/plugins'),
-  restart: () => post<HealthInfo>('/plugins/restart'),
-  manifests: () => get<PluginManifest[]>('/plugins/manifests'),
-  detail: (id: string) => get<{ manifest: PluginManifest; installed: boolean; enabled: boolean }>(`/plugins/${id}`),
-  remoteStatus: () => get<RemoteMarketStatus>('/market/remote/status'),
-  remoteCatalog: () => get<RemoteMarketCatalog>('/market/remote/catalog'),
-  remoteInstall: (id: string, licenseKey?: string) =>
-    post<PluginActionResult>(`/market/remote/plugins/${id}/install`, licenseKey ? { licenseKey } : {}),
-  enable: (id: string) => post<PluginActionResult>(`/plugins/${id}/enable`),
-  disable: (id: string) => post<PluginActionResult>(`/plugins/${id}/disable`),
-  uninstall: (id: string, keepData = true) =>
-    del<PluginActionResult>(`/plugins/${id}?keepData=${keepData}`),
 }

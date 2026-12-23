@@ -9,8 +9,7 @@ import { getCurrentUser } from '../../common/utils/request.util'
 /**
  * 内核建账入口。
  *
- * 只在系统中还没有任何记账公司时可用；其余公司管理接口由
- * multi-company 插件提供（/companies）。这样零插件也能完成「建账套」。
+ * 只在系统中还没有记账公司时可用。公司管理模块提供后续的档案和成员维护。
  */
 @Controller('companies')
 export class SetupController {

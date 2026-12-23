@@ -1,10 +1,9 @@
-import { BadRequestException, Body, Controller, Get, Header, HttpCode, Logger, NotFoundException, Post, Res } from '@nestjs/common'
+import { BadRequestException, Body, Controller, Get, Header, HttpCode, Post, Res } from '@nestjs/common'
 import type { INestApplication } from '@nestjs/common'
 import type { Response } from 'express'
-import { MODULE_METADATA } from '@nestjs/common/constants'
 import { RequirePermissions } from '../../common/decorators/permissions.decorator'
 import { Operation } from '../../common/decorators/operation.decorator'
-import type { PluginRuntime } from '../../plugins/plugin.types'
+import { AiService } from '../../builtins/ai/server/modules/ai/ai.service'
 import {
   changeLogin, chatGptProvider, modelName, subscriptionChat, subscriptionProfile, subscriptionStatus, type ChatMessage,
 } from './chatgpt'
@@ -19,7 +18,7 @@ interface Settings {
   timeoutMs: number
 }
 
-/** 市场 AI 插件 1.x 注入给各业务模块的单例。内核不导入插件代码。 */
+/** 各业务模块共享的模型服务。 */
 interface ModelService {
   getConfig(): Promise<Settings>
   isReady(): Promise<boolean>
@@ -86,40 +85,18 @@ export function extendModelService(ai: ModelService) {
 @Controller('ai/chatgpt')
 @RequirePermissions('system:ai-config')
 export class ChatGptController {
-  private available = false
-
-  /** 在 Nest 建立依赖后扩展已启用的服务，保留插件原有的仓储、测试和其他厂商调用。 */
-  attach(app: INestApplication, runtime: PluginRuntime) {
-    const plugin = runtime.plugins.find(p => p.manifest.id === 'ai' && p.manifest.version.startsWith('1.'))
-    if (!plugin?.entry.module) return
-    const module = plugin.entry.module
-    const tokens = Reflect.getMetadata(MODULE_METADATA.EXPORTS, module) ?? []
-    const token = tokens.find(t => t?.name === 'AiService')
-    if (token) {
-      const ai = app.select(module).get<ModelService>(token, { strict: true })
-      if (['getConfig', 'getConfigView', 'saveConfig', 'chat', 'isReady'].every(key => typeof ai[key] === 'function')) {
-        extendModelService(ai)
-        this.available = true
-        return
-      }
-    }
-    Logger.warn('当前 AI 插件未提供兼容的模型服务，未添加 ChatGPT 订阅', 'AiBridge')
-  }
-
-  private assertAvailable() {
-    if (!this.available) throw new NotFoundException('请安装并启用 AI 模型接入插件')
+  attach(app: INestApplication) {
+    extendModelService(app.get(AiService) as ModelService)
   }
 
   @Get('status')
   status() {
-    this.assertAvailable()
     return subscriptionStatus()
   }
 
   @Get('profile')
   @Header('Cache-Control', 'private, no-store')
   profile() {
-    this.assertAvailable()
     return subscriptionProfile()
   }
 
@@ -127,7 +104,6 @@ export class ChatGptController {
   @Operation('下载官方 Codex 组件')
   @HttpCode(200)
   async install() {
-    this.assertAvailable()
     await installRuntime()
     return subscriptionStatus()
   }
@@ -136,7 +112,6 @@ export class ChatGptController {
   @Operation('连接个人 ChatGPT 订阅')
   @HttpCode(200)
   async login(@Res({ passthrough: true }) res: Response) {
-    this.assertAvailable()
     const abort = new AbortController()
     const cancel = () => abort.abort()
     res.once('close', cancel)
@@ -151,7 +126,6 @@ export class ChatGptController {
   @Operation('断开个人 ChatGPT 订阅')
   @HttpCode(200)
   logout() {
-    this.assertAvailable()
     return changeLogin('logout')
   }
 
@@ -160,7 +134,6 @@ export class ChatGptController {
   @Operation('测试 ChatGPT 订阅连接')
   @HttpCode(200)
   async test(@Body() dto: { model?: string; timeoutMs?: number }) {
-    this.assertAvailable()
     const started = Date.now()
     const model = modelName(dto?.model)
     const result = await subscriptionChat(

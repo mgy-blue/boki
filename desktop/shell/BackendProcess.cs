@@ -75,9 +75,6 @@ namespace BokiShell
         {
             Stopping = false;
             Log("--- 启动后端: " + nodeExe + " " + entry + " (port=" + port + ") ---");
-            Log(Brand.MarketUrl.Length > 0
-                ? "--- 插件市场: " + Brand.MarketUrl + "（验签公钥 " + (Brand.MarketPublicKeys.Length > 0 ? "已配置" : "缺失") + "）---"
-                : "--- 插件市场: 未配置 PLUGIN_MARKET_URL，插件市场不可用 ---");
 
             ProcessStartInfo psi = new ProcessStartInfo();
             psi.FileName = nodeExe;
@@ -151,11 +148,6 @@ namespace BokiShell
             Child = null;
         }
 
-        /// <summary>
-        /// 环境变量说明：
-        /// 后端只认这些键，漏一项就会在装完才暴露（例如 BOKI_PLUGINS_DIR 缺失导致
-        /// 往 Program Files 写插件目录被 EPERM 拒绝）。
-        /// </summary>
         private void ApplyEnvironment(ProcessStartInfo psi, int port, string jwtSecret)
         {
             string baseDir = AppDomain.CurrentDomain.BaseDirectory;
@@ -167,13 +159,10 @@ namespace BokiShell
             psi.EnvironmentVariables["APP_PORT"] = port.ToString();
             psi.EnvironmentVariables["APP_PREFIX"] = "api";
             psi.EnvironmentVariables["DB_DATABASE"] = AppPaths.DbFile;
-            psi.EnvironmentVariables["BOKI_PLUGINS_DIR"] = AppPaths.PluginsDir;
-            psi.EnvironmentVariables["PLUGIN_MARKET_URL"] = Brand.MarketUrl;
-            psi.EnvironmentVariables["PLUGIN_MARKET_PUBLIC_KEYS"] = Brand.MarketPublicKeys;
             psi.EnvironmentVariables["NODE_PATH"] = nodeModules;
             psi.EnvironmentVariables["VAULT_FILE"] = AppPaths.VaultFile;
             psi.EnvironmentVariables["VAULT_KEY_FILE"] = AppPaths.VaultKeyFile;
-            psi.EnvironmentVariables["DB_SYNCHRONIZE"] = "true";
+            psi.EnvironmentVariables.Remove("DB_SYNCHRONIZE");
             psi.EnvironmentVariables["DB_LOGGING"] = "false";
             psi.EnvironmentVariables["UPLOAD_DIR"] = AppPaths.Uploads;
             psi.EnvironmentVariables["WEB_DIST_DIR"] = webDir;

@@ -1,4 +1,4 @@
-import { DynamicModule, Module } from '@nestjs/common'
+import { Module } from '@nestjs/common'
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core'
 import { ConfigModule } from '@nestjs/config'
 import { TypeOrmModule } from '@nestjs/typeorm'
@@ -28,10 +28,10 @@ import { McpModule } from './mcp/mcp.module'
 import { TaxFilingsModule } from './tax-filings/tax-filings.module'
 import { CompanyReposModule } from '../common/company/company-repos.module'
 import { CompanyScopeInterceptor } from '../common/company/company-scope.interceptor'
-import { PluginsModule } from '../plugins/plugins.module'
+import { BuiltinFeaturesModule } from '../builtins/builtin-features.module'
 import { VaultModule } from '../vault/vault.module'
 
-/** 内核模块（迁移完成后只保留记账底座与系统管理） */
+
 const CORE_MODULES = [
   SetupModule,
   // Vault 必须在 AuthModule 之前：启动时的密钥加载与旧库转换都在内核完成，
@@ -50,51 +50,38 @@ const CORE_MODULES = [
   // 前端登录页署名等消费；无数据库依赖，必须排在最前尽快就绪
   MetaModule,
   // AI 操作中间层内核（协议 / 动作注册表 / 一次性令牌 / 草稿闸门）。
-  // @Global()：插件在 onModuleInit 里注册动作，内核不反向依赖任何插件。
   AiBridgeModule,
   // /api/mcp：查账及按业务权限维护凭证草稿和会计科目。
   McpModule,
   TaxFilingsModule,
 ]
 
-@Module({})
-export class AppModule {
-  /**
-   * 创建应用根模块。
-   *
-   * @param pluginModules  已启用插件的 Nest 模块（按依赖顺序）
-   * @param pluginEntities 已安装插件的 TypeORM 实体（含已停用，避免同步时误删表）
-   */
-  static register(pluginModules: any[] = [], pluginEntities: any[] = []): DynamicModule {
-    return {
-      module: AppModule,
-      imports: [
-        ConfigModule.forRoot({
-          isGlobal: true,
-          // 应用身份与联系方式的统一源在仓库根 .env；桌面 sidecar 由桌面壳
-          // 经 spawn env 注入（见 desktop/shell/BackendProcess.cs），此处按 cwd 逐级回退
-          envFilePath: ['.env.local', '.env', '../.env'],
-          ignoreEnvFile: false,
-        }),
-        TypeOrmModule.forRootAsync({
-          imports: [ConfigModule],
-          useFactory: () => buildDatabaseOptions(pluginEntities),
-        }),
-        TypeOrmModule.forFeature([Permission, Role, User, Account, Company, UserCompany]),
-        CompanyReposModule,
-        ...CORE_MODULES,
-        PluginsModule,
-        ...pluginModules,
-      ],
-      providers: [
-        { provide: APP_GUARD, useClass: GlobalAuthGuard },
-        { provide: APP_GUARD, useClass: PermissionsGuard },
-        // 注意：RolesGuard 此前未注册，导致 @RequireRoles('admin') 形同虚设
-        { provide: APP_GUARD, useClass: RolesGuard },
-        // 多公司隔离：守卫通过后写入公司上下文
-        { provide: APP_INTERCEPTOR, useClass: CompanyScopeInterceptor },
-        SeedService,
-      ],
-    }
-  }
-}
+@Module({
+  imports: [
+    ConfigModule.forRoot({
+      isGlobal: true,
+      // 应用身份与联系方式的统一源在仓库根 .env；桌面 sidecar 由桌面壳
+      // 经 spawn env 注入（见 desktop/shell/BackendProcess.cs），此处按 cwd 逐级回退
+      envFilePath: ['.env.local', '.env', '../.env'],
+      ignoreEnvFile: false,
+    }),
+    TypeOrmModule.forRootAsync({
+      imports: [ConfigModule],
+      useFactory: () => buildDatabaseOptions(),
+    }),
+    TypeOrmModule.forFeature([Permission, Role, User, Account, Company, UserCompany]),
+    CompanyReposModule,
+    ...CORE_MODULES,
+    BuiltinFeaturesModule,
+  ],
+  providers: [
+    { provide: APP_GUARD, useClass: GlobalAuthGuard },
+    { provide: APP_GUARD, useClass: PermissionsGuard },
+    // 注意：RolesGuard 此前未注册，导致 @RequireRoles('admin') 形同虚设
+    { provide: APP_GUARD, useClass: RolesGuard },
+    // 多公司隔离：守卫通过后写入公司上下文
+    { provide: APP_INTERCEPTOR, useClass: CompanyScopeInterceptor },
+    SeedService,
+  ],
+})
+export class AppModule {}

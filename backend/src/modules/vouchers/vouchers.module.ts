@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common'
+import { Global, Module } from '@nestjs/common'
 import { TypeOrmModule } from '@nestjs/typeorm'
 import { Voucher } from '../../entities/voucher.entity'
 import { VoucherEntry } from '../../entities/voucher-entry.entity'
@@ -12,6 +12,7 @@ import { BankAccount } from '../../entities/bank-account.entity'
 import { VouchersService } from './vouchers.service'
 import { VouchersController } from './vouchers.controller'
 
+@Global()
 @Module({
   imports: [
     TypeOrmModule.forFeature([

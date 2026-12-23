@@ -1,7 +1,4 @@
 import { Global, Module } from '@nestjs/common'
-import { AccountsModule } from '../accounts/accounts.module'
-import { BooksModule } from '../books/books.module'
-import { VouchersModule } from '../vouchers/vouchers.module'
 import { CoreMcpTools } from './core-mcp-tools'
 import { McpController } from './mcp.controller'
 import { McpToolRegistry } from './mcp-tool.registry'
@@ -19,7 +16,6 @@ export type { McpToolResult, McpToolDescriptor } from './mcp.types'
  */
 @Global()
 @Module({
-  imports: [VouchersModule, AccountsModule, BooksModule],
   controllers: [McpController],
   providers: [McpToolRegistry, CoreMcpTools, McpWriteTools],
   exports: [McpToolRegistry],

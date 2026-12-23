@@ -1,7 +1,7 @@
 /**
  * 生成应用图标 desktop/build/icon.ico 与安装器欢迎页 logo desktop/build/installer-logo.bmp
  *
- * 源文件使用品牌资产（brand/）：
+ * 源文件优先使用 brand/，也可复用前端的公开品牌图标。
  *   - boki-mark.svg   主标志（32px 及以上各尺寸）
  *   - favicon.svg     简化标志（16/24px 小尺寸可读性更好）
  *   - boki-wordmark.svg  文字标志（深墨色，用于浅色底）
@@ -26,9 +26,14 @@ const repoRoot = path.resolve(desktopDir, '..')
 const require = createRequire(import.meta.url)
 const sharp = require(path.join(repoRoot, 'backend', 'node_modules', 'sharp'))
 
-const MARK_SVG = path.join(repoRoot, 'brand', 'boki-mark.svg')
-const FAVICON_SVG = path.join(repoRoot, 'brand', 'favicon.svg')
-const WORDMARK_SVG = path.join(repoRoot, 'brand', 'boki-wordmark.svg')
+function brandAsset(name) {
+  const source = path.join(repoRoot, 'brand', name)
+  return fs.existsSync(source) ? source : path.join(repoRoot, 'frontend', 'public', name)
+}
+
+const MARK_SVG = brandAsset('boki-mark.svg')
+const FAVICON_SVG = brandAsset('favicon.svg')
+const WORDMARK_SVG = brandAsset('boki-wordmark.svg')
 
 /** [尺寸, 源文件] —— 小尺寸用简化标志，保证 16px 可读 */
 const SIZES = [

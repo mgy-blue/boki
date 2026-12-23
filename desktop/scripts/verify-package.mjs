@@ -1,25 +1,11 @@
-/**
- * 打包产物端到端验证
- *
- * 直接以打包后的 node.exe + dist 启动后端（与桌面壳的拉起方式一致），
- * 在临时数据目录上复刻**全新安装**：插件目录为空 → 从远程插件市场安装 →
- * 重启后端 → 跑通「静态托管 → 登录 → 建账 → OCR 就绪 → 票据上传识别」。
- *
- * 这一步能拦住「装完才崩」的问题：原生模块缺失、模型未打进包、
- * 前端产物漏拷、JWT/市场地址注入不对。也顺带验证「客户端零插件 +
- * 全靠远程市场」这条新链路是通的。
- *
- * 用法：node scripts/verify-package.mjs
- */
+/** 验证桌面暂存产物在隔离的新账套中可直接启动并使用内置功能。 */
 import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
-import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 
-const require = createRequire(import.meta.url)
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const desktopDir = path.resolve(__dirname, '..')
 const repoRoot = path.resolve(desktopDir, '..')
@@ -37,9 +23,6 @@ const resources = fs.existsSync(path.join(stagedResources, 'server'))
 const serverDir = path.join(resources, 'server')
 const PORT = Number(process.env.VERIFY_PORT || 19300)
 const BASE = `http://127.0.0.1:${PORT}/api`
-
-/** 出厂必装插件：多公司（建账入口）+ 语音助手（统一 AI 入口，自动带出 ai / ocr / hr / ai-runtime） */
-const MARKET_INSTALL = ['multi-company', 'voice']
 
 let passed = 0
 let failed = 0
@@ -108,106 +91,21 @@ function requestRoot() {
   })
 }
 
-function waitReady(timeoutMs) {
+function waitReady(timeoutMs, child) {
   const deadline = Date.now() + timeoutMs
   return new Promise((resolve) => {
     const attempt = () => {
-      if (Date.now() > deadline) return resolve(false)
-      request('/').then((r) => (r.status ? resolve(true) : setTimeout(attempt, 500)))
+      if (Date.now() > deadline || child.exitCode !== null) return resolve(false)
+      request('/health').then(res => {
+        if (res.status === 200 && unwrap(res.json)?.pid === child.pid) resolve(true)
+        else setTimeout(attempt, 500)
+      })
     }
     attempt()
   })
 }
 
 const unwrap = (b) => (b && typeof b === 'object' && 'data' in b ? b.data : b)
-
-/**
- * 远程市场可达性前置检查。
- *
- * 插件是唯一来源：市场没起来时，「拉目录 → 安装 → 重启 → 建账 → OCR → 票据」
- * 会连锁报 8 项失败，看起来像打包产物坏了，实际与产物无关。
- * 市场地址指向回环且本机有 boki-market 时，由本脚本临时拉起，验证结束自动关闭；
- * 指向外部市场则只做检查，不擅自启动任何服务。
- */
-let marketChild = null
-let marketLogs = []
-
-const stopMarket = () =>
-  new Promise((resolve) => {
-    if (!marketChild || marketChild.exitCode !== null || marketChild.signalCode !== null) return resolve()
-    const target = marketChild
-    const timer = setTimeout(() => {
-      try {
-        target.kill('SIGKILL')
-      } catch {
-        // 已退出
-      }
-      resolve()
-    }, 5000)
-    target.once('exit', () => {
-      clearTimeout(timer)
-      resolve()
-    })
-    try {
-      target.kill()
-    } catch {
-      clearTimeout(timer)
-      resolve()
-    }
-  })
-
-async function marketHealthy(url) {
-  try {
-    const res = await fetch(`${url}/v1/health`, { signal: AbortSignal.timeout(2000) })
-    return res.ok
-  } catch {
-    return false
-  }
-}
-
-async function ensureMarket(marketUrl) {
-  if (!marketUrl) {
-    check('远程插件市场服务可达', false, '未配置 PLUGIN_MARKET_URL')
-    throw new Error('未配置 PLUGIN_MARKET_URL')
-  }
-  if (await marketHealthy(marketUrl)) {
-    check('远程插件市场服务可达', true, `${marketUrl}/v1/health`)
-    return
-  }
-
-  let loopback = false
-  try {
-    const host = new URL(marketUrl).hostname
-    loopback = ['127.0.0.1', 'localhost', '::1', '[::1]'].includes(host)
-  } catch {
-    // 非法地址按「非本机市场」处理
-  }
-  const entry = path.join(repoRoot, 'boki-market', 'server', 'src', 'main.mjs')
-  if (!loopback || !fs.existsSync(entry)) {
-    check('远程插件市场服务可达', false, `${marketUrl} 不可达；请先启动插件市场服务后重新验证`)
-    throw new Error(`插件市场不可达：${marketUrl}`)
-  }
-
-  console.log(`  [提示] 本地插件市场未运行，临时拉起 boki-market（${entry}）`)
-  marketChild = spawn(path.join(serverDir, 'node.exe'), [entry], {
-    cwd: path.join(repoRoot, 'boki-market'),
-    env: { ...process.env },
-    windowsHide: true,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-  marketChild.stdout.on('data', (d) => marketLogs.push(d.toString()))
-  marketChild.stderr.on('data', (d) => marketLogs.push(d.toString()))
-
-  const deadline = Date.now() + 20_000
-  let ready = false
-  while (Date.now() < deadline && !ready) {
-    await new Promise((r) => setTimeout(r, 400))
-    ready = await marketHealthy(marketUrl)
-  }
-  check('本地插件市场服务已就绪', ready,
-    ready ? `${marketUrl}（临时拉起，验证结束自动关闭）` : marketLogs.join('').slice(-600))
-  if (!ready) throw new Error('插件市场未就绪，后续安装/重启/OCR 检查会连锁失败，已提前中止')
-}
 
 /**
  * 首次启动的空库还没有记账公司，业务接口会因缺少公司上下文而拒绝。
@@ -241,23 +139,7 @@ async function main() {
     process.exit(1)
   }
 
-  // 出厂包必须是零插件：带着种子目录就等于把「自己的包」当市场，配置问题永远暴露不出来
-  const leaked = [
-    path.join(serverDir, 'data', 'plugins'),
-    path.join(serverDir, 'marketplace'),
-  ].filter((dir) => fs.existsSync(dir))
-  check('打包产物不含随包插件/本地市场目录', leaked.length === 0, leaked.join(', '))
-
-  const marketConfig = require(path.join(desktopDir, 'src', 'marketplace.js'))
-  check('出厂已预置远程插件市场地址', Boolean(marketConfig.url), marketConfig.url || '未配置')
-  check('出厂已预置插件市场验签公钥', Boolean(marketConfig.publicKeys))
-  // 仅验证期可指向本地市场（出厂预置地址仍按上面的断言校验），不改变安装包产物
-  const marketUrl = process.env.VERIFY_MARKET_URL || marketConfig.url
-
   const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'financial-verify-'))
-  // 全新安装 = 插件目录为空（不铺任何种子）
-  const pluginsDir = path.join(dataRoot, 'plugins')
-  fs.mkdirSync(pluginsDir, { recursive: true })
   console.log(`临时数据目录: ${dataRoot}`)
   console.log(`验证端口: ${PORT}\n`)
 
@@ -265,19 +147,22 @@ async function main() {
     ...process.env,
     NODE_ENV: 'production',
     APP_PORT: String(PORT),
+    APP_HOST: '127.0.0.1',
     APP_PREFIX: 'api',
     DB_DATABASE: path.join(dataRoot, 'data', 'financial.db'),
-    DB_SYNCHRONIZE: 'true',
+    DB_CIPHER: 'sqlcipher',
+    DB_SYNCHRONIZE: '',
+    VAULT_FILE: path.join(dataRoot, 'data', 'vault.json'),
+    VAULT_KEY_FILE: path.join(dataRoot, 'vault.key'),
+    INIT_ADMIN_USERNAME: 'admin',
+    INIT_ADMIN_PASSWORD: '123456',
+    OCR_MODEL_DIR: '',
+    VOICE_MODEL_DIR: '',
     UPLOAD_DIR: path.join(dataRoot, 'data', 'uploads'),
     WEB_DIST_DIR: path.join(resources, 'web'),
     JWT_SECRET: 'verify-only-secret-not-for-production',
     JWT_EXPIRES_IN: '8h',
     CORS_ORIGIN: '*',
-    // 与 desktop/shell/BackendProcess.cs 的环境变量保持一致：可写插件目录 + 依赖解析链 + 远程市场
-    BOKI_PLUGINS_DIR: pluginsDir,
-    NODE_PATH: path.join(serverDir, 'node_modules'),
-    PLUGIN_MARKET_URL: marketUrl,
-    PLUGIN_MARKET_PUBLIC_KEYS: marketConfig.publicKeys,
   }
 
   let child = null
@@ -317,68 +202,32 @@ async function main() {
     })
     child.stdout.on('data', (d) => logs.push(d.toString()))
     child.stderr.on('data', (d) => logs.push(d.toString()))
-    const ready = await waitReady(120000)
+    const ready = await waitReady(120000, child)
     check(`后端启动并就绪（${label}）`, ready, ready ? `端口 ${PORT}` : '120 秒内未就绪')
     if (!ready) {
       console.log('\n--- 后端日志 ---\n' + logs.join('').slice(-4000))
-      await stop()
-      process.exit(1)
+      throw new Error('后端未就绪')
     }
   }
 
   try {
-    console.log('[0/6] 插件市场前置检查')
-    await ensureMarket(String(marketUrl || ''))
-
-    console.log('\n[1/6] 启动打包后的后端（node.exe + dist/main.js，零插件）')
+    console.log('\n[1/6] 启动打包后的后端（node.exe + dist/main.js）')
     await start('首次启动')
 
     console.log('\n[2/6] 静态托管与 SPA')
     const root = await requestRoot()
     check('根路径返回前端页面', root.status === 200 && root.text.includes('<div id="app">'), `status=${root.status}`)
 
-    console.log('\n[3/6] 认证与种子数据（零插件）')
+    console.log('\n[3/6] 认证与种子数据')
     const login = await request('/auth/login', { method: 'POST', body: { username: 'admin', password: '123456' } })
     const loginToken = login.status === 200 || login.status === 201 ? unwrap(login.json)?.accessToken : null
     check('管理员可登录（种子数据已初始化）', Boolean(loginToken), `status=${login.status}`)
 
-    const plugins0 = loginToken ? await request('/plugins', { token: loginToken }) : { status: 0, json: null }
-    check('新客户端插件为空', plugins0.status === 200 && (unwrap(plugins0.json) ?? []).length === 0,
-      `已安装 ${(unwrap(plugins0.json) ?? []).length} 个`)
+    const retired = loginToken ? await request('/plugins', { token: loginToken }) : { status: 0 }
+    check('旧插件管理接口已移除', retired.status === 404)
 
-    console.log('\n[4/6] 远程插件市场（唯一插件来源）')
-    const status = loginToken ? await request('/market/remote/status', { token: loginToken }) : { status: 0, json: null }
-    const statusData = unwrap(status.json)
-    check('市场地址已注入后端', status.status === 200 && statusData?.enabled === true && !statusData?.error,
-      statusData?.error || statusData?.url || '-')
-    check('验签公钥已注入后端', statusData?.publicKeysConfigured === true)
-
-    const catalogRes = loginToken ? await request('/market/remote/catalog', { token: loginToken }) : { status: 0, json: null }
-    const catalog = unwrap(catalogRes.json)
-    check('插件目录可拉取且验签通过', catalogRes.status === 200 && Array.isArray(catalog?.plugins) && catalog.plugins.length > 0,
-      catalogRes.status === 200
-        ? `${catalog?.plugins?.length ?? 0} 个插件`
-        : `status=${catalogRes.status} ${(catalogRes.text || '').slice(0, 200)}`)
-
-    console.log('\n[5/6] 从市场安装插件并重启生效')
-    for (const id of MARKET_INSTALL) {
-      const res = loginToken
-        ? await request(`/market/remote/plugins/${id}/install`, { method: 'POST', token: loginToken, body: {} })
-        : { status: 0, json: null }
-      const installed = unwrap(res.json)?.installed ?? []
-      check(`安装 ${id}（含硬依赖）`, res.status === 200 && installed.includes(id),
-        res.status === 200 ? installed.join(', ') : `status=${res.status} ${(res.text || '').slice(0, 200)}`)
-    }
-
-    await stop()
-    await start('安装插件后')
-    const relogin = await request('/auth/login', { method: 'POST', body: { username: 'admin', password: '123456' } })
-    const token0 = relogin.status === 200 ? unwrap(relogin.json)?.accessToken : null
-    const installedNow = token0 ? unwrap((await request('/plugins', { token: token0 })).json) ?? [] : []
-    check('重启后插件已加载', new Set(installedNow.map((p) => p.manifest.id)).size >= MARKET_INSTALL.length,
-      installedNow.map((p) => p.manifest.id).join(', '))
-
-    const ctx = token0 ? await ensureCompanyContext(token0) : { token: null, companyId: null }
+    console.log('\n[4/6] 建账与科目')
+    const ctx = loginToken ? await ensureCompanyContext(loginToken) : { token: null, companyId: null }
     const token = ctx.token
     check('记账公司上下文就绪（建账入口可用）', Boolean(ctx.companyId), ctx.companyId ? `companyId=${ctx.companyId}` : '未取到公司')
 
@@ -387,7 +236,17 @@ async function main() {
     check('会计科目种子已就绪', accounts.status === 200 && Array.isArray(accountTree) && accountTree.length > 0,
       `一级科目 ${Array.isArray(accountTree) ? accountTree.length : '-'} 个`)
 
-    console.log('\n[6/6] 离线 OCR / ASR（验证运行时与模型已下沉到插件）')
+    console.log('\n[5/6] 内置报表与业务模块')
+    for (const route of [
+      '/reports/balance-sheet', '/reports/profit-loss', '/reports/ledger', '/reports/cash-flow',
+      '/reports/expense-analysis', '/reports/monthly-close', '/reports/cockpit', '/reports/overview',
+      '/contracts', '/projects', '/employees', '/banks', '/users', '/voice/actions/capabilities',
+    ]) {
+      const res = token ? await request(route, { token }) : { status: 0 }
+      check(route, res.status === 200, `status=${res.status}`)
+    }
+
+    console.log('\n[6/6] 离线 OCR / ASR')
     const ocr = token ? await request('/ocr/status', { token }) : { status: 0 }
     const ocrData = unwrap(ocr.json)
     check('OCR 状态就绪', ocr.status === 200 && ocrData?.ready === true,
@@ -396,7 +255,7 @@ async function main() {
     const voice = token ? await request('/voice/status', { token }) : { status: 0 }
     const voiceData = unwrap(voice.json)
     // ASR 模型是懒加载的：status.ready 要等首次识别后才为 true，这里先校验模型文件齐全
-    check('ASR 模型已随插件就位', voice.status === 200 && Array.isArray(voiceData?.missing) && voiceData.missing.length === 0,
+    check('ASR 模型已随包就位', voice.status === 200 && Array.isArray(voiceData?.missing) && voiceData.missing.length === 0,
       `missing=${JSON.stringify(voiceData?.missing ?? [])}`)
 
     const testWav = path.join(repoRoot, 'backend', 'models', 'asr', 'zipformer-zh-streaming-int8', 'test_wavs', '0.wav')
@@ -415,11 +274,6 @@ async function main() {
     } else {
       warn('语音识别端到端', `未找到测试音频 ${testWav}，本项跳过（生产安装后会做真实语音测试）`)
     }
-
-    const leakedRuntime = ['models', 'node_modules/onnxruntime-node', 'node_modules/sherpa-onnx-node']
-      .filter((rel) => fs.existsSync(path.join(serverDir, rel)))
-    check('安装包不含 AI 运行时与模型', leakedRuntime.length === 0,
-      leakedRuntime.join(', ') || '已全部下沉到插件')
 
     // 票据冒烟测试原在 backend/test（源码瘦身 307b3f8 时移出仓库），
     // 现仅存于打包机的 desktop/scripts/receipts-verify.mjs（desktop/ 不进库）；
@@ -445,7 +299,6 @@ async function main() {
     }
   } finally {
     await stop()
-    await stopMarket()
     // 子进程刚退出时 SQLite 句柄可能尚未释放，临时目录清理失败不影响验证结论
     try {
       fs.rmSync(dataRoot, { recursive: true, force: true })

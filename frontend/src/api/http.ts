@@ -141,14 +141,19 @@ export async function del<T = any>(url: string, config?: AxiosRequestConfig): Pr
   return res.data
 }
 
+/** 获取用于页内预览的原件。 */
+export async function getBlob(url: string, params?: Record<string, any>): Promise<Blob> {
+  const res = await service.get<Blob>(url, { params, responseType: 'blob' })
+  return res.data
+}
+
 /** 下载文件（带 Token） */
 export async function download(
   url: string,
   params?: Record<string, any>,
   filename?: string,
 ) {
-  const res = await service.get(url, { params, responseType: 'blob' })
-  const blob = new Blob([res.data])
+  const blob = await getBlob(url, params)
   const link = document.createElement('a')
   link.href = URL.createObjectURL(blob)
   link.download = filename ?? 'download'

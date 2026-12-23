@@ -1,43 +1,18 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
-import * as Pinia from 'pinia'
-import * as VueRouter from 'vue-router'
-import ElementPlus, * as ElementPlusNs from 'element-plus'
+import ElementPlus from 'element-plus'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import * as ElementPlusIconsVue from '@element-plus/icons-vue'
 import axios from 'axios'
-import dayjs from 'dayjs'
-import * as XLSX from 'xlsx'
 import 'element-plus/dist/index.css'
 import '@/styles/index.css'
 
 import App from './App.vue'
 import VaultConvert from './views/VaultConvert.vue'
-import PluginSlot from '@/components/PluginSlot.vue'
 import router, { resetBusinessRoutes } from './router'
 import { setupDirectives } from './directives/permission'
 import { setUnauthorizedHandler } from '@/api'
 import { useUserStore } from './stores/user'
-import { pluginVue } from './plugins/voice-compat'
-
-/**
- * 插件运行时共享依赖。
- *
- * 插件 bundle 构建时把这些包标记为 external，运行时从 window 读取，
- * 从而与内核共用同一份 Vue / Element Plus 实例。
- */
-function installPluginGlobals(): void {
-  Object.assign(window, {
-    Vue: pluginVue,
-    VueRouter,
-    Pinia,
-    ElementPlus: ElementPlusNs,
-    ElementPlusIconsVue,
-    axios,
-    dayjs,
-    XLSX,
-  })
-}
 
 /** vault 启动状态（`GET /api/vault/status` 的 data 部分） */
 interface VaultBootStatus {
@@ -77,8 +52,6 @@ async function vaultRequiresConvert(): Promise<boolean> {
 
 /** 应用入口：旧库先渲染转换页，否则挂载完整应用 */
 async function boot(): Promise<void> {
-  installPluginGlobals()
-
   // 转换成功后 VaultConvert 会重载页面，重新进入本函数并走完整启动。
   if (await vaultRequiresConvert()) {
     const convertApp = createApp(VaultConvert)
@@ -101,10 +74,6 @@ async function boot(): Promise<void> {
   }
 
   app.use(ElementPlus, { locale: zhCn })
-
-  // 插件插槽渲染器全局注册：插件包不引用内核组件（避免把布局整条依赖拖进插件产物），
-  // 在插件模板里直接写 <PluginSlot name="xxx" /> 即可，运行时从宿主应用上下文解析。
-  app.component('PluginSlot', PluginSlot)
 
   setupDirectives(app)
   app.use(router)

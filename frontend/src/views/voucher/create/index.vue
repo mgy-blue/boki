@@ -1,6 +1,5 @@
 <template>
   <div class="page">
-    <AccountingPluginDialog page="手动录入" />
     <div class="page-card">
       <el-alert
         v-if="isCopy"
@@ -229,7 +228,6 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import { accountApi, voucherApi } from '@/api'
-import AccountingPluginDialog from '@/components/AccountingPluginDialog.vue'
 import { ok } from '@/composables/useList'
 import { currentPeriod, formatAmount, VOUCHER_WORDS, toChineseAmount } from '@/utils/format'
 import { useBasicStore } from '@/stores/basic'

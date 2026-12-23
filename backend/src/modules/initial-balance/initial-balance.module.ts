@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common'
+import { Global, Module } from '@nestjs/common'
 import { TypeOrmModule } from '@nestjs/typeorm'
 import { InitialBalance } from '../../entities/initial-balance.entity'
 import { Account } from '../../entities/account.entity'
@@ -9,6 +9,7 @@ import { Employee } from '../../entities/hr.entity'
 import { InitialBalanceService } from './initial-balance.service'
 import { InitialBalanceController } from './initial-balance.controller'
 
+@Global()
 @Module({
   imports: [
     TypeOrmModule.forFeature([

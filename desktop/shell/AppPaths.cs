@@ -11,7 +11,7 @@ namespace BokiShell
     /// 运行期路径与配置。
     ///
     /// 数据目录固定为 ProgramData\BOKI（安装目录对普通用户只读，
-    /// SQLite 建库与 WAL 写入必须落在可写位置），升级后原账套、日志、插件目录原地可用。
+    /// SQLite 建库与 WAL 写入必须落在可写位置），升级后原账套和日志原地可用。
     /// </summary>
     internal static class AppPaths
     {
@@ -28,7 +28,6 @@ namespace BokiShell
         public static readonly string VaultFile = Path.Combine(Data, "vault.json");
         public static readonly string VaultKeyFile = Path.Combine(Root, "vault.key");
         public static readonly string LogFile = Path.Combine(Logs, "server.log");
-        public static readonly string PluginsDir = Path.Combine(Root, "plugins");
         // 登录会话和自动填充资料不能与同机其他 Windows 账号共用。
         public static readonly string WebViewData = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppDirName, "webview2");
@@ -41,7 +40,7 @@ namespace BokiShell
         }
 
         public static void EnsureDirs()
-        {            string[] dirs = new string[] { Root, Data, Backup, Uploads, Logs, PluginsDir, WebViewData };
+        {            string[] dirs = new string[] { Root, Data, Backup, Uploads, Logs, WebViewData };
             foreach (string dir in dirs)
             {
                 Directory.CreateDirectory(dir);
